@@ -129,8 +129,8 @@ public partial class BrowserPaneView
         SyncTreeSelectionToCurrentPath();
 
         // ソートは一覧の差し替え時（FileListDataGrid_TargetUpdated）にかけ直される。
-        // 大きくて見送られた場合だけ、バインディングが差し替わってからここでかける
-        Dispatcher.InvokeAsync(ApplySkippedSort, System.Windows.Threading.DispatcherPriority.Background);
+        // 大きくて遅らせた場合も、タブの切り替えは1回きりなので待たせずにここでかける
+        Dispatcher.InvokeAsync(ApplyDeferredSort, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     private void NewTabButton_Click(object sender, RoutedEventArgs e) => OpenNewTab();
