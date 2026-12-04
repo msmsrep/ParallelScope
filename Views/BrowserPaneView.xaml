@@ -402,7 +402,7 @@
                 </ToggleButton>
             </Grid>
 
-            <DataGrid Grid.Row="1" Name="FileListDataGrid" ItemsSource="{Binding ActiveTab.FileItems}" Margin="0,8,0,0"
+            <DataGrid Grid.Row="1" Name="FileListDataGrid" ItemsSource="{Binding ActiveTab.FileItems, NotifyOnTargetUpdated=True}" TargetUpdated="FileListDataGrid_TargetUpdated" Margin="0,8,0,0"
                       AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
                       GridLinesVisibility="Horizontal" HeadersVisibility="Column"
                       EnableRowVirtualization="True" EnableColumnVirtualization="True"

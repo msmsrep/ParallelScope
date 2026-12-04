@@ -191,4 +191,33 @@ public class SearchTests : ShellTestBase
         Wait.ForItemNames(tab, "Sub");
         Assert.True(tab.FileItems[0].IsFolder);
     }
+
+    // 失敗した検索の空の結果から絞り込むと、打ち足している間ずっと0件のままになる
+    [Fact]
+    public void Search_DoesNotNarrowFromAFailedSearch()
+    {
+        SeedCachedFiles(10);
+        var tab = CreateTabAtRoot();
+        Wait.ForItemNames(tab, "Sub");
+        RenameCacheTable("FileSystemEntries", "Broken");
+
+        tab.SearchQuery = "file";
+        Wait.ForItemCount(tab, 0);
+
+        RenameCacheTable("Broken", "FileSystemEntries");
+        tab.SearchQuery = "file0";
+
+        Wait.ForItemCount(tab, 10);
+    }
+
+    /// <summary>検索のDB問い合わせを失敗させるため、キャッシュのテーブルを一時的に隠す。</summary>
+    private void RenameCacheTable(string from, string to)
+    {
+        var databasePath = Path.Combine(AppDataPath, "ParallelScope.sqlite");
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"ALTER TABLE {from} RENAME TO {to}";
+        command.ExecuteNonQuery();
+    }
 }

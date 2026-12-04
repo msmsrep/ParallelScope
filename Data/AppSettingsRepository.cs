@@ -136,13 +136,10 @@ public class AppSettingsRepository
 
     // 保留中の書き出しは settings.json のパス単位（プロセス全体）で持つ。
     // 同じファイルを指すインスタンスが複数あっても「書いた直後に読める」ことを保証するため
-    private static readonly Dictionary<string, (long Sequence, AppSettings Settings)> PendingWrites =
-        new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Dictionary<string, long> LastWrittenSequences =
+    private static readonly Dictionary<string, AppSettings> PendingWrites =
         new(StringComparer.OrdinalIgnoreCase);
     private static readonly object PendingWritesGate = new();
     private static readonly object WriteGate = new();
-    private static long _writeSequence;
 
     /// <summary>
     /// 設定の書き出しを予約する。実際にファイルへ書くのは <see cref="WriteDelay"/> 後で、
@@ -151,10 +148,9 @@ public class AppSettingsRepository
     /// </summary>
     public void Save(AppSettings settings)
     {
-        var sequence = Interlocked.Increment(ref _writeSequence);
         lock (PendingWritesGate)
         {
-            PendingWrites[_settingsPath] = (sequence, settings);
+            PendingWrites[_settingsPath] = settings;
         }
 
         _ = Task.Run(async () =>
@@ -165,33 +161,28 @@ public class AppSettingsRepository
     }
 
     /// <summary>
-    /// 保留中の書き出しがあれば今すぐファイルへ書く。読み出しの直前と、アプリの終了時に呼ぶ。
+    /// 保留中の書き出しがあれば今すぐファイルへ書く（書き込みの途中なら終わるまで待つ）。読み出しの直前と、アプリの終了時に呼ぶ。
     /// 書けなかった場合は黙って諦める（設定ファイルが一時的に書けないだけで操作を失敗させない）。
     /// </summary>
     public void Flush()
     {
-        (long Sequence, AppSettings Settings) pending;
-        lock (PendingWritesGate)
-        {
-            if (!PendingWrites.Remove(_settingsPath, out pending))
-            {
-                return;
-            }
-        }
-
+        // 取り出しと書き込みを1つのロックの中で行う。取り出しだけ先に済ませると、書き込み中に来た呼び出しが
+        // 「保留なし」と見てすぐ戻り、終了時に書き切る前にプロセスが落ちる・読み出しが古い内容を拾う
         lock (WriteGate)
         {
-            // 取り出す順とファイルへ書く順は必ずしも一致しないため、より新しい内容を古い内容で上書きしない
-            if (LastWrittenSequences.TryGetValue(_settingsPath, out var written) && written > pending.Sequence)
+            AppSettings? settings;
+            lock (PendingWritesGate)
             {
-                return;
+                if (!PendingWrites.Remove(_settingsPath, out settings))
+                {
+                    return;
+                }
             }
-
-            LastWrittenSequences[_settingsPath] = pending.Sequence;
 
             try
             {
-                WriteToFile(pending.Settings);
+                BeforeWrite?.Invoke();
+                WriteToFile(settings);
             }
             catch
             {
@@ -200,6 +191,9 @@ public class AppSettingsRepository
             }
         }
     }
+
+    /// <summary>ファイルへ書く直前に呼ぶ（書き込み中の状態をテストで作るためのもの）。</summary>
+    internal Action? BeforeWrite { get; set; }
 
     private void WriteToFile(AppSettings settings)
     {

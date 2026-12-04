@@ -262,6 +262,22 @@ public class FileCacheRepository
         return cmd.ExecuteScalar() is not null;
     }
 
+    /// <summary>
+    /// 指定フォルダ直下のエントリがキャッシュに1件でもあるか。登録ルートやその上のフォルダは
+    /// 自身の行を持たないため、<see cref="ContainsFolderPath"/> だけでは「載っている」と分からない。
+    /// </summary>
+    public bool ContainsEntriesInParent(string parentPath)
+    {
+        using var db = CreateDbContext();
+        db.Database.OpenConnection();
+        var conn = db.Database.GetDbConnection();
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM FileSystemEntries WHERE ParentPath = @parentPath LIMIT 1";
+        AddParameter(cmd, "@parentPath", PathNormalizer.Normalize(parentPath));
+        return cmd.ExecuteScalar() is not null;
+    }
+
     /// <summary>指定パス配下の全ファイル（フォルダを除く）をキャッシュから再帰的に列挙する。</summary>
     /// <remarks>
     /// All Files表示は数十万件規模になるため、List へ全件マテリアライズせず reader から1件ずつ返し、
@@ -418,7 +434,7 @@ public class FileCacheRepository
 
         // 正規表現の照合はSQLite側から呼ばせるため、接続を開く前に関数を登録する
         var conn = db.Database.GetDbConnection();
-        RegisterNameMatchFunction(conn, pattern);
+        RegisterNameMatchFunction(conn, pattern, shouldAbort);
         db.Database.OpenConnection();
 
         var prefixFilter = BuildPathPrefixFilter(conn, rootPath);
@@ -715,7 +731,7 @@ public class FileCacheRepository
     /// なお実測（C:\ 直下、40〜80本）では引き直しの時間はほとんど縮まらなかった ——
     /// 効いているのは接続の準備ではなく、その親フォルダの行を読んで名前を照合する部分。
     /// </remarks>
-    public List<CachedFileSystemEntry> GetSearchEntriesInParents(IReadOnlyCollection<string> parentPaths, NameSearchPattern pattern)
+    public List<CachedFileSystemEntry> GetSearchEntriesInParents(IReadOnlyCollection<string> parentPaths, NameSearchPattern pattern, Func<bool>? shouldAbort = null)
     {
         var result = new List<CachedFileSystemEntry>();
         if (parentPaths.Count == 0)
@@ -728,7 +744,7 @@ public class FileCacheRepository
         using var db = CreateDbContext();
 
         var conn = db.Database.GetDbConnection();
-        RegisterNameMatchFunction(conn, pattern);
+        RegisterNameMatchFunction(conn, pattern, shouldAbort);
         db.Database.OpenConnection();
 
         var parentPathPool = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -805,14 +821,37 @@ public class FileCacheRepository
     /// 絞り込みをC#側で行うと ORDER BY が配下の全行（ドライブ直下で150万行）へかかる。
     /// SQLiteに関数として渡せば、並べ替えは一致した行だけで済む。
     /// </remarks>
-    private static void RegisterNameMatchFunction(DbConnection connection, NameSearchPattern pattern)
+    private static void RegisterNameMatchFunction(DbConnection connection, NameSearchPattern pattern, Func<bool>? shouldAbort)
     {
         if (!pattern.IsRegex || connection is not SqliteConnection sqliteConnection)
         {
             return;
         }
 
-        sqliteConnection.CreateFunction(NameMatchFunctionName, (string? name) => name is not null && pattern.Matches(name));
+        // 進捗ハンドラーは命令数でしか呼ばれず、1件の照合が長引く式では数千件ぶん打ち切れない。
+        // 照合の側でも時間で確かめ、打ち切りが決まったら残りは照合せずに読み飛ばす
+        var lastAbortCheck = Environment.TickCount64;
+        var isAborted = false;
+
+        sqliteConnection.CreateFunction(NameMatchFunctionName, (string? name) =>
+        {
+            if (name is null || isAborted)
+            {
+                return false;
+            }
+
+            if (shouldAbort is not null && Environment.TickCount64 - lastAbortCheck >= FileNameIndex.RegexAbortCheckMilliseconds)
+            {
+                lastAbortCheck = Environment.TickCount64;
+                isAborted = shouldAbort();
+                if (isAborted)
+                {
+                    return false;
+                }
+            }
+
+            return pattern.Matches(name);
+        });
     }
 
     /// <summary>名前の絞り込み条件（部分一致はLIKE、正規表現は登録した関数）。</summary>
@@ -974,7 +1013,8 @@ public class FileCacheRepository
         return changedParentPaths;
     }
 
-    private static bool AreEntriesEquivalent(
+    /// <summary>同じ親フォルダの2つの一覧が、キャッシュとして同じ内容か（並び順とサイズのNULL/0の違いは問わない）。</summary>
+    internal static bool AreEntriesEquivalent(
         string normalizedParentPath,
         IReadOnlyCollection<CachedFileSystemEntry> cachedEntries,
         IReadOnlyCollection<CachedFileSystemEntry> liveEntries)

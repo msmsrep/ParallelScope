@@ -310,4 +310,24 @@ public class PaneRestoreTests : ShellTestBase
         Assert.Single(restarted.ActivePane.Tabs);
         Assert.Equal(_rootA.Path, restarted.ActiveTab.CurrentPath);
     }
+
+    // ペインを閉じてタブを移すだけでは、まだ表示していないタブを読み込まない
+    [Fact]
+    public void ClosingAPane_DoesNotLoadItsHiddenTabs()
+    {
+        var first = Start();
+        var removed = Directory.CreateDirectory(Path.Combine(_rootA.Path, "Removed")).FullName;
+        var secondPane = first.EnableSplitView();
+        secondPane.OpenTab(removed);
+        secondPane.ActivateTabAt(0);
+        Directory.Delete(removed);
+
+        var restarted = Start();
+        var hiddenTab = restarted.Panes[1].Tabs[1];
+        restarted.ClosePane(restarted.Panes[1], moveTabs: true);
+
+        // 読み込まれていれば、消えたフォルダのタブはルートへ寄せられている
+        Assert.Contains(hiddenTab, restarted.ActivePane.Tabs);
+        Assert.Equal(removed, hiddenTab.CurrentPath);
+    }
 }

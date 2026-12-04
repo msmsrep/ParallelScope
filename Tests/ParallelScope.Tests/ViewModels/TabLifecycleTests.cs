@@ -148,4 +148,94 @@ public class TabLifecycleTests : ShellTestBase
             () => FileCacheRepository.GetEntriesByParentPath(_small).Select(x => x.Name).SequenceEqual(new[] { "a.txt" }),
             () => "キャッシュがファイルシステムの内容へ置き換わりませんでした");
     }
+
+    /// <summary>破棄するまで、ファイルシステムの列挙（ライブ更新）を始めさせない。</summary>
+    private sealed class LiveReadBlock : IDisposable
+    {
+        private readonly ManualResetEventSlim _release = new();
+        private readonly Task[] _blockers;
+
+        public LiveReadBlock(MainWindowViewModel viewModel)
+        {
+            // 同時実行数の上限を超える数で枠を埋める（以降の列挙は後ろに並ぶ）
+            var gate = ((IBrowserTabHost)viewModel).FileSystemGate;
+            _blockers = Enumerable.Range(0, 8)
+                .Select(_ => (Task)gate.RunAsync(() => _release.Wait(TimeSpan.FromSeconds(30))))
+                .ToArray();
+        }
+
+        public void Dispose()
+        {
+            _release.Set();
+            Task.WaitAll(_blockers);
+        }
+    }
+
+    // キャッシュの内容を表示した後に他のタブやスキャンが先にキャッシュを書くと、ライブ更新の書き込みは
+    // 「変化なし」になる。それでも表示は古いままなので、一覧を更新しなければならない
+    [Fact]
+    public void LiveRefresh_UpdatesTheListEvenIfSomeoneElseWroteTheCacheFirst()
+    {
+        FileCacheRepository.ReplaceEntriesByParentPath(_small, new[] { CacheEntries.File(_small, "stale.txt") });
+        var viewModel = CreateViewModel();
+        var tab = viewModel.ActiveTab;
+        Wait.ForItemNames(tab, "Small");
+
+        using (new LiveReadBlock(viewModel))
+        {
+            tab.LoadFiles(_small);
+            Wait.ForItemNames(tab, "stale.txt");
+
+            FileCacheRepository.ReplaceEntriesByParentPath(
+                _small, ((IBrowserTabHost)viewModel).ReadEntriesFromFileSystem(_small));
+        }
+
+        Wait.ForItemNames(tab, "a.txt");
+    }
+
+    // 隠れる前に始まった取得の結果が後から届いても、大きい一覧は抱えない
+    [Fact]
+    public void HiddenTab_DoesNotKeepALargeListThatArrivesLate()
+    {
+        var large = CreateFolderWithFiles("Large", 1_000);
+        var viewModel = CreateViewModel();
+        var pane = FillPaneWithTabs(viewModel);
+        var tab = pane.ActiveTab;
+
+        using (new LiveReadBlock(viewModel))
+        {
+            tab.LoadFiles(large);
+            pane.ActivateTabAt(1);
+        }
+
+        Wait.Until(
+            () => FileCacheRepository.GetEntriesByParentPath(large).Count == 1_000,
+            () => "ライブ更新が終わりませんでした");
+        Thread.Sleep(500);
+        Assert.True(tab.FileItems.Count < 1_000);
+
+        pane.ActivateTab(tab);
+
+        Wait.ForItemCount(tab, 1_000);
+    }
+
+    [Fact]
+    public void HiddenTab_DoesNotKeepAFlatListThatArrivesLate()
+    {
+        const int fileCount = 17_000;
+        var virtualSub = Path.Combine(_root, "Cached");
+        FileCacheRepository.ReplaceEntriesByParentPath(virtualSub, CacheEntries.NumberedFiles(virtualSub, fileCount));
+        var pane = FillPaneWithTabs(CreateViewModel());
+        var tab = pane.ActiveTab;
+
+        tab.IsFlatFileViewEnabled = true;
+        pane.ActivateTabAt(1);
+
+        Thread.Sleep(1_500);
+        Assert.True(tab.FileItems.Count < 1_000);
+
+        pane.ActivateTab(tab);
+
+        Wait.Until(() => tab.FileItems.Count >= fileCount, () => $"再表示で読み直されませんでした（{tab.FileItems.Count} 件）");
+    }
 }

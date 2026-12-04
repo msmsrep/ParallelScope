@@ -216,4 +216,37 @@ public class AppSettingsRepositoryTests
         Assert.False(System.IO.File.Exists(temp.Combine("settings.json.tmp")));
         Assert.Equal(new[] { @"C:\Second" }, new AppSettingsRepository(temp.Path).Load().RootPaths);
     }
+
+    // 終了時のFlushが書き込み中のものを待たずに戻ると、書き切る前にプロセスが落ちて最後の変更が失われる
+    [Fact]
+    public async Task FlushAndLoad_WaitForAWriteInProgress()
+    {
+        using var temp = new TempDirectory();
+        using var writeStarted = new ManualResetEventSlim();
+        using var releaseWrite = new ManualResetEventSlim();
+        var repository = new AppSettingsRepository(temp.Path)
+        {
+            BeforeWrite = () =>
+            {
+                writeStarted.Set();
+                releaseWrite.Wait(TimeSpan.FromSeconds(30));
+            }
+        };
+
+        repository.Save(new AppSettings { RootPaths = { @"C:\InProgress" } });
+        var writing = Task.Run(repository.Flush);
+        Assert.True(writeStarted.Wait(TimeSpan.FromSeconds(30)));
+
+        // 保留分は取り出し済みで、書き込みだけが残っている
+        var flushing = Task.Run(new AppSettingsRepository(temp.Path).Flush);
+        var loading = Task.Run(new AppSettingsRepository(temp.Path).Load);
+        await Task.Delay(200);
+        var returnedEarly = flushing.IsCompleted || loading.IsCompleted;
+
+        releaseWrite.Set();
+        await Task.WhenAll(writing, flushing, loading);
+
+        Assert.False(returnedEarly);
+        Assert.Equal(new[] { @"C:\InProgress" }, (await loading).RootPaths);
+    }
 }
