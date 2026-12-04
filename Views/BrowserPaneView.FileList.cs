@@ -255,24 +255,61 @@ public partial class BrowserPaneView
         ApplySort(columnKey, isAscending);
     }
 
-    /// <summary>表示中のタブに控えてあるソート順を、一覧へ反映し直す（タブ切り替え時）。</summary>
+    /// <summary>
+    /// 一覧の差し替え時に並べ替え直す件数の上限。検索やAll Filesの段階表示では大きな一覧が何度も
+    /// 差し替わり、そのたびに並べ替えるとUIが固まるため、超えたら取得順のまま出す。
+    /// </summary>
+    private const int MaxAutoSortItemCount = 100_000;
+
+    // DataGridは ItemsSource が差し替わるとソートを捨てる。フォルダ移動や検索でも差し替わるため、その都度かけ直す
+    private void FileListDataGrid_TargetUpdated(object sender, DataTransferEventArgs e)
+    {
+        if (e.Property != ItemsControl.ItemsSourceProperty || !ReferenceEquals(e.TargetObject, FileListDataGrid))
+        {
+            return;
+        }
+
+        if (FileListDataGrid.Items.Count > MaxAutoSortItemCount)
+        {
+            ClearSort();
+            return;
+        }
+
+        ApplyActiveTabSort();
+    }
+
+    /// <summary>タブの切り替え後に、差し替え時の上限を超えて見送ったソートをかける（切り替えは1回きりなので件数を問わない）。</summary>
+    private void ApplySkippedSort()
+    {
+        if (FileListDataGrid.Items.Count > MaxAutoSortItemCount)
+        {
+            ApplyActiveTabSort();
+        }
+    }
+
+    /// <summary>既定の並び（取得順）に戻す。</summary>
+    private void ClearSort()
+    {
+        if (CollectionViewSource.GetDefaultView(FileListDataGrid.ItemsSource) is ListCollectionView view)
+        {
+            view.CustomSort = null;
+            view.SortDescriptions.Clear();
+        }
+
+        foreach (var column in FileListDataGrid.Columns)
+        {
+            column.SortDirection = null;
+        }
+    }
+
+    /// <summary>表示中のタブに控えてあるソート順を、一覧へ反映し直す（一覧の差し替え時・タブ切り替え時）。</summary>
     private void ApplyActiveTabSort()
     {
         var tab = ActiveTab;
         if (tab.SortColumnKey is not { } columnKey)
         {
             // ソート指定の無いタブは既定の並び（取得順）に戻す
-            if (CollectionViewSource.GetDefaultView(FileListDataGrid.ItemsSource) is ListCollectionView view)
-            {
-                view.CustomSort = null;
-                view.SortDescriptions.Clear();
-            }
-
-            foreach (var column in FileListDataGrid.Columns)
-            {
-                column.SortDirection = null;
-            }
-
+            ClearSort();
             return;
         }
 
