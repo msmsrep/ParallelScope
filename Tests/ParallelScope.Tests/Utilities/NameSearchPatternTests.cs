@@ -74,4 +74,23 @@ public class NameSearchPatternTests
             Assert.Equal(pattern.Matches(name), pattern.MatchesFolded(NameSearchMatcher.FoldAscii(name)));
         }
     }
+
+    // 総当たりが爆発する式は、時間切れが上限に達したところで照合をやめる（1回の検索を際限なく続けない）
+    [Fact]
+    public void RegexStopsMatchingAfterTooManyTimeouts()
+    {
+        var pattern = NameSearchPattern.Create("(A+)+$", useRegex: true);
+        var slowName = new string('a', 60) + "!";
+
+        Assert.False(pattern.IsExhausted);
+        Assert.True(pattern.Matches("a"));
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.False(pattern.Matches(slowName));
+        }
+
+        Assert.True(pattern.IsExhausted);
+        Assert.False(pattern.Matches("a"));
+        Assert.False(NameSearchPattern.Create("(A+)+$", useRegex: true).IsExhausted);
+    }
 }

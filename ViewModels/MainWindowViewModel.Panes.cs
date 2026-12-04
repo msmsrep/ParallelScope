@@ -180,7 +180,7 @@ public partial class MainWindowViewModel
         }
 
         var pane = CreatePane();
-        pane.ActiveTab.NavigateTo(ActiveTab.CurrentPath, false);
+        pane.ActiveTab.NavigateTo(ActiveTab.CurrentPath, false, isKnownPath: true);
         pane.InitializeTreeVisible(false);
         Panes.Add(pane);
 

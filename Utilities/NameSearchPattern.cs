@@ -14,7 +14,15 @@ namespace ParallelScope.Utilities;
 public sealed class NameSearchPattern
 {
     /// <summary>1件あたりの照合に許す時間。書き方次第で総当たりが爆発しうるため上限を設ける。</summary>
-    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// 1回の検索で許す時間切れの件数。重い式では多くの名前で時間切れになり、
+    /// 上限が無いと「件数×1件の上限」の間ずっと検索が終わらない。
+    /// </summary>
+    private const int MaxTimeouts = 10;
+
+    private int _timeoutCount;
 
     private readonly Regex? _regex;
 
@@ -37,6 +45,12 @@ public sealed class NameSearchPattern
 
     /// <summary>照合に使えるか（正規表現として壊れていないか）。</summary>
     public bool IsValid => !IsRegex || _regex is not null;
+
+    /// <summary>
+    /// 照合の時間切れが上限に達したか。以降は照合せず全件を不一致とするので、結果は途中までのものになる。
+    /// 検索1回ごとに作られる（<see cref="Create"/>）ため、次の検索には持ち越さない。
+    /// </summary>
+    public bool IsExhausted => Volatile.Read(ref _timeoutCount) >= MaxTimeouts;
 
     /// <summary>検索語から照合器を作る。正規表現として壊れている場合も返し、<see cref="IsValid"/> で判別させる。</summary>
     public static NameSearchPattern Create(string text, bool useRegex)
@@ -76,12 +90,19 @@ public sealed class NameSearchPattern
             return !IsRegex && foldedName.IndexOf(_foldedText.AsSpan()) >= 0;
         }
 
+        if (IsExhausted)
+        {
+            return false;
+        }
+
         try
         {
             return _regex.IsMatch(foldedName);
         }
         catch (RegexMatchTimeoutException)
         {
+            Interlocked.Increment(ref _timeoutCount);
+
             // 1件のために全体を止めない。打ち切った行は不一致として扱う
             return false;
         }

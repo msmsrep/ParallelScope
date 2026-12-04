@@ -321,7 +321,7 @@ public partial class BrowserTabViewModel : ObservableObject
     internal void RestoreClosedState(ClosedTabState state)
     {
         InitializeFlatFileViewEnabled(state.IsFlatFileViewEnabled);
-        NavigateTo(state.Path, false);
+        NavigateTo(state.Path, false, isKnownPath: true);
 
         // Stack は先頭が新しい順で控えているため、逆順に積み直して元の並びに戻す
         _backHistory.Clear();

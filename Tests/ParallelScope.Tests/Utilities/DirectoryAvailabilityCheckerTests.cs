@@ -41,8 +41,6 @@ public class DirectoryAvailabilityCheckerTests
     }
 
     // ボリュームごと見えない（切断中）なら、キャッシュで開けるフォルダとして開き、そのボリュームを台帳に控える。
-    // 台帳はプロセス全体で1つ（VolumeAvailabilityTracker.Shared）で、一度控えたボリュームは
-    // 下のテストのとおり問い合わせずに開くため、「キャッシュに無いので開かない」側はここでは確かめられない
     [Fact]
     public void ResolveExistingOrTimedOut_OpensCachedFoldersOnAnUnreachableVolume()
     {
@@ -65,9 +63,19 @@ public class DirectoryAvailabilityCheckerTests
         var resolved = DirectoryAvailabilityChecker.ResolveExistingOrTimedOut(
             path,
             _ => throw new InvalidOperationException("問い合わせない"),
-            _ => throw new InvalidOperationException("問い合わせない"));
+            _ => true);
 
         Assert.Equal(path, resolved);
         Assert.True(DirectoryAvailabilityChecker.ExistsOrTimedOut(path));
+    }
+
+    // 切断中と分かった後も、キャッシュに無いパス（打ち間違い等）は開かない
+    [Fact]
+    public void ResolveExistingOrTimedOut_RefusesUnknownFoldersOnAVolumeKnownToBeUnreachable()
+    {
+        var path = Path.Combine(UnusedDrive.Root, "Share", "Typo");
+        VolumeAvailabilityTracker.Shared.MarkUnreachable(path);
+
+        Assert.Null(DirectoryAvailabilityChecker.ResolveExistingOrTimedOut(path, x => x, _ => false));
     }
 }
