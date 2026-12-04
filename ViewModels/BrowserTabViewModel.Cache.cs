@@ -53,10 +53,14 @@ public partial class BrowserTabViewModel
             UpdateCurrentDirectoryItems(cachedItems);
 
             // ライブ更新側（RefreshFromFileSystemInBackground）が、無変化なら一覧の作り直しを
-            // 省けるよう、表示に使った内容を控える（ライブ更新が終わった後なら使われないので控えない）
-            if (navigationVersion != Volatile.Read(ref _refreshFinishedNavigationVersion))
+            // 省けるよう、表示に使った内容を控える。ライブ更新が既に終わっていれば使われないので捨てる ——
+            // 確かめてから書くと、その間に終わったライブ更新が控えを見落とし、全件ぶんのパスが次の移動まで残る。
+            // 書いてから確かめ、ライブ更新側も書いてから読む（どちらもフェンス付き）ので、必ずどちらかが捨てる
+            var applied = new AppliedCache(navigationVersion, cachedEntries);
+            Interlocked.Exchange(ref _appliedCache, applied);
+            if (Volatile.Read(ref _refreshFinishedNavigationVersion) == navigationVersion)
             {
-                Volatile.Write(ref _appliedCache, new AppliedCache(navigationVersion, cachedEntries));
+                Interlocked.CompareExchange(ref _appliedCache, null, applied);
             }
 
             // キャッシュサイズ適用をリクエスト（統合）
@@ -134,7 +138,8 @@ public partial class BrowserTabViewModel
         finally
         {
             // 控えてある表示内容はもう比べないので捨てる（古い番号の処理は新しい控えに触れない）
-            Volatile.Write(ref _refreshFinishedNavigationVersion, navigationVersion);
+            // 書いてから控えを読む順を崩さないよう、フェンス付きで書く（キャッシュ表示側と対になっている）
+            Interlocked.Exchange(ref _refreshFinishedNavigationVersion, navigationVersion);
             if (Volatile.Read(ref _appliedCache) is { } applied && applied.NavigationVersion <= navigationVersion)
             {
                 Interlocked.CompareExchange(ref _appliedCache, null, applied);
