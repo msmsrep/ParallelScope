@@ -41,10 +41,13 @@ public partial class MainWindowViewModel
         _defersInitialNavigation = false;
     }
 
-    /// <summary>現在設定されているルートフォルダのパス一覧を取得する（除外設定に該当するものは除く）。</summary>
+    /// <summary>
+    /// 登録されているルートフォルダのパス一覧を取得する（除外設定に該当するものも含む）。
+    /// 設定画面はこれを編集して保存し直すため、除外中のものを落とすと登録ごと消えてしまう。
+    /// </summary>
     public IReadOnlyList<string> GetConfiguredRootPaths()
     {
-        return _rootPathsSnapshot.ToList();
+        return _rootPaths.ToList();
     }
 
     /// <summary>フルスキャンの実行間隔（時間）を取得する。</summary>
