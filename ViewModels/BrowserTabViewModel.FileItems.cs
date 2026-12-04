@@ -43,6 +43,11 @@ public partial class BrowserTabViewModel
         // 呼び出し元はいずれも List を渡し、渡した後に中身を書き換えないため複製しない
         // （検索・All Filesでは数十万件のコピーがそのままUIスレッドの停止時間になる）
         var newItems = items as List<FileItemViewModel> ?? items.ToList();
+        if (ReleaseItemsIfHiddenAndHeavy(newItems.Count))
+        {
+            return;
+        }
+
         var replacedItemCount = Math.Max(FileItems.Count, newItems.Count);
 
         // 件数が閾値を超えて増減していれば、差分を数えるまでもなく一括差し替えに決まる
@@ -175,6 +180,12 @@ public partial class BrowserTabViewModel
     {
         // 呼び出し元はいずれもバックグラウンドで組み立てた List を渡し、渡した後に中身を書き換えないため複製しない
         var newItems = items as List<FileItemViewModel> ?? items.ToList();
+
+        // 検索中・フラット表示中は下の ReplaceVisibleFileItems を通らないため、ここでも確かめる
+        if (ReleaseItemsIfHiddenAndHeavy(newItems.Count))
+        {
+            return;
+        }
 
         // 既存のアイテムからフォルダ合計サイズを引き継ぐ（キャッシュ集計でしか得られない値のため、
         // ライブデータの再取得時に失われるのを防止）。ファイルはライブ列挙の最新サイズをそのまま使う。

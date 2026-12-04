@@ -239,7 +239,7 @@ public partial class BrowserPaneViewModel : ObservableObject
         tab.IsActive = true;
 
         // 一覧を持ったまま並べておくとタブ数ぶんメモリを食うため、大きい一覧は手放して読み直す
-        previous.SuspendIfHeavy();
+        previous.OnHidden();
         tab.OnActivated();
         _shell.OnPaneStateChanged();
     }

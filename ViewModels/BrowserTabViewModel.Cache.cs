@@ -44,11 +44,20 @@ public partial class BrowserTabViewModel
                 return;
             }
 
+            // ライブの一覧を先に出しているなら、それより古いかもしれないキャッシュの内容へは戻さない
+            if (_liveAppliedNavigationVersion == navigationVersion)
+            {
+                return;
+            }
+
             UpdateCurrentDirectoryItems(cachedItems);
 
             // ライブ更新側（RefreshFromFileSystemInBackground）が、無変化なら一覧の作り直しを
-            // 省けるよう、キャッシュ由来の表示が済んだことを知らせる
-            Volatile.Write(ref _cacheAppliedNavigationVersion, navigationVersion);
+            // 省けるよう、表示に使った内容を控える（ライブ更新が終わった後なら使われないので控えない）
+            if (navigationVersion != Volatile.Read(ref _refreshFinishedNavigationVersion))
+            {
+                Volatile.Write(ref _appliedCache, new AppliedCache(navigationVersion, cachedEntries));
+            }
 
             // キャッシュサイズ適用をリクエスト（統合）
             _folderSizeCoalescer.Request((folderPath, cachedEntries, navigationVersion));
@@ -118,6 +127,23 @@ public partial class BrowserTabViewModel
     /// <summary>実際のファイルシステムを読み取ってキャッシュを置き換え、画面へ反映する。</summary>
     private async Task RefreshFromFileSystemInBackground(string folderPath, int navigationVersion)
     {
+        try
+        {
+            await RefreshFromFileSystemCoreAsync(folderPath, navigationVersion);
+        }
+        finally
+        {
+            // 控えてある表示内容はもう比べないので捨てる（古い番号の処理は新しい控えに触れない）
+            Volatile.Write(ref _refreshFinishedNavigationVersion, navigationVersion);
+            if (Volatile.Read(ref _appliedCache) is { } applied && applied.NavigationVersion <= navigationVersion)
+            {
+                Interlocked.CompareExchange(ref _appliedCache, null, applied);
+            }
+        }
+    }
+
+    private async Task RefreshFromFileSystemCoreAsync(string folderPath, int navigationVersion)
+    {
         List<CachedFileSystemEntry>? liveEntries;
 
         try
@@ -164,21 +190,28 @@ public partial class BrowserTabViewModel
             return;
         }
 
-        // キャッシュと内容が同一で、そのキャッシュ由来の一覧を既に表示しているなら、
-        // 作り直しても結果は同じ。数万件のViewModel生成・差分適用・フォルダサイズ集計を丸ごと省く
-        // （フォルダ移動のたびに同じ内容で2回作り直していたのを1回にする）
-        if (!cacheChanged && navigationVersion == Volatile.Read(ref _cacheAppliedNavigationVersion))
+        List<FileItemViewModel>? liveItems;
+        try
+        {
+            // ViewModelの生成はバックグラウンドで済ませる（UIスレッドの停止時間を減らすため）。
+            // 表示に使ったキャッシュと内容が同じなら、作り直しても結果は同じ。数万件のViewModel生成・差分適用・
+            // フォルダサイズ集計を丸ごと省く（フォルダ移動のたびに同じ内容で2回作り直していたのを1回にする）
+            liveItems = await _host.BackgroundGate.RunAsync(() =>
+            {
+                var applied = Volatile.Read(ref _appliedCache);
+                return applied is not null
+                    && applied.NavigationVersion == navigationVersion
+                    && FileCacheRepository.AreEntriesEquivalent(folderPath, applied.Entries, liveEntries)
+                        ? null
+                        : ToViewModels(liveEntries).ToList();
+            });
+        }
+        catch
         {
             return;
         }
 
-        List<FileItemViewModel> liveItems;
-        try
-        {
-            // ViewModelの生成はバックグラウンドで済ませる（UIスレッドの停止時間を減らすため）
-            liveItems = await _host.BackgroundGate.RunAsync(() => ToViewModels(liveEntries).ToList());
-        }
-        catch
+        if (liveItems is null)
         {
             return;
         }
@@ -190,6 +223,7 @@ public partial class BrowserTabViewModel
                 return;
             }
 
+            _liveAppliedNavigationVersion = navigationVersion;
             UpdateCurrentDirectoryItems(liveItems);
             // キャッシュサイズ適用をリクエスト（統合）
             _folderSizeCoalescer.Request((folderPath, liveEntries, navigationVersion));

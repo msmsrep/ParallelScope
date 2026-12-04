@@ -286,6 +286,12 @@ public partial class BrowserTabViewModel
             trace?.RecordUiApply(postedTicks, Stopwatch.GetTimestamp() - applyStarted);
             CompleteSearchPerfTrace(trace, isComplete, superseded: false);
 
+            // 隠れているタブでは一覧を抱えずに手放すことがある（空の一覧を検索結果として控えない）
+            if (!IsSearchResultStillValid(rootPath, pattern, searchVersion))
+            {
+                return;
+            }
+
             // 照合が重すぎて途中でやめた正規表現は、見つかった分だけの結果であることを検索欄の色で示す
             if (isComplete && pattern.IsExhausted)
             {

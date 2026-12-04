@@ -28,12 +28,21 @@ public partial class BrowserTabViewModel : ObservableObject
     private int _searchVersion;
     private int _flatViewVersion;
 
-    // キャッシュ由来の一覧を表示し終えたナビゲーション番号。ライブ更新がキャッシュと同内容だった場合に
-    // 一覧の作り直しを省けるかどうかの判定に使う（BrowserTabViewModel.Cache.cs）
-    private int _cacheAppliedNavigationVersion = -1;
+    // 表示に使ったキャッシュの内容。ライブの結果がこれと同じなら一覧の作り直しを省く（BrowserTabViewModel.Cache.cs）。
+    // 「キャッシュDBを書き換えたか」では判定できない —— 表示した後に他のタブやスキャンが先に書くと、
+    // 書き換えは無くても表示は古いままになる。全件ぶんのパスを抱えるので、比べ終えたら捨てる
+    private AppliedCache? _appliedCache;
+    private sealed record AppliedCache(int NavigationVersion, List<CachedFileSystemEntry> Entries);
+
+    // ライブ更新が終わった（失敗・省略を含む）／ライブの一覧を表示した、最後のナビゲーション番号
+    private int _refreshFinishedNavigationVersion = -1;
+    private int _liveAppliedNavigationVersion = -1;
     private List<FileItemViewModel> _currentDirectoryItems = new();
     private bool _isActive;
     private bool _isSuspended;
+
+    // 表示していたタブが隠れている間だけ真（後から届いた大きな一覧を抱えないための印）
+    private bool _isHidden;
     private bool _isStale;
 
     // 復元したがまだ一度も表示していないタブの移動先（null なら遅延中ではない）。
@@ -241,18 +250,35 @@ public partial class BrowserTabViewModel : ObservableObject
     /// 表示していない間、一覧の実体を手放してメモリを返す（フラット表示では数十万件になりうるため）。
     /// 小さい一覧はそのまま持っておく（切り替えのたびに空表示を挟まないため）。
     /// </summary>
-    internal void SuspendIfHeavy()
+    internal void OnHidden()
     {
-        var threshold = GetSuspendItemCountThreshold();
-        if (FileItems.Count < threshold && _currentDirectoryItems.Count < threshold)
+        _isHidden = true;
+        ReleaseItemsIfHiddenAndHeavy(Math.Max(FileItems.Count, _currentDirectoryItems.Count));
+    }
+
+    /// <summary>
+    /// 表示していないタブの一覧が基準以上の件数なら、実体を手放して真を返す。
+    /// 隠れる前に始まった取得の結果は後から届くため、一覧を差し替えるたびにも確かめる。
+    /// </summary>
+    private bool ReleaseItemsIfHiddenAndHeavy(int itemCount)
+    {
+        if (!_isHidden || itemCount < GetSuspendItemCountThreshold())
         {
-            return;
+            return false;
         }
 
         _isSuspended = true;
+
+        // 走っている取得は再表示のときにやり直すので、ここで用済みにして打ち切らせる
+        Interlocked.Increment(ref _navigationVersion);
+        Interlocked.Increment(ref _searchVersion);
+        Interlocked.Increment(ref _flatViewVersion);
+        Volatile.Write(ref _appliedCache, null);
+
         ForgetCompletedSearch();
         _currentDirectoryItems = new List<FileItemViewModel>();
         FileItems = new ObservableCollection<FileItemViewModel>();
+        return true;
     }
 
     /// <summary>
@@ -269,6 +295,8 @@ public partial class BrowserTabViewModel : ObservableObject
     /// <summary>再び表示する際に、手放していた一覧・古くなった一覧をキャッシュから読み直す。</summary>
     internal void OnActivated()
     {
+        _isHidden = false;
+
         // 復元後の初回表示なら、遅らせていた移動をここで行う（一覧の読み込みもその中で走る）
         if (TryConsumePendingRestore())
         {

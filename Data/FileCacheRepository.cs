@@ -1013,7 +1013,8 @@ public class FileCacheRepository
         return changedParentPaths;
     }
 
-    private static bool AreEntriesEquivalent(
+    /// <summary>同じ親フォルダの2つの一覧が、キャッシュとして同じ内容か（並び順とサイズのNULL/0の違いは問わない）。</summary>
+    internal static bool AreEntriesEquivalent(
         string normalizedParentPath,
         IReadOnlyCollection<CachedFileSystemEntry> cachedEntries,
         IReadOnlyCollection<CachedFileSystemEntry> liveEntries)
