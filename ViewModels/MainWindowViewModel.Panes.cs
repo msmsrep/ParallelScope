@@ -218,16 +218,12 @@ public partial class MainWindowViewModel
 
         if (moveTabs)
         {
-            foreach (var tab in closedPane.Tabs.ToList())
+            foreach (var tab in closedPane.ReleaseAllTabs())
             {
-                if (!keptPane.CanAddTab)
-                {
-                    break;
-                }
-
-                closedPane.ReleaseTab(tab);
                 keptPane.AdoptTab(tab, keptPane.Tabs.Count);
             }
+
+            keptPane.CloseOverflowTabs();
         }
 
         closedPane.PropertyChanged -= Pane_PropertyChanged;

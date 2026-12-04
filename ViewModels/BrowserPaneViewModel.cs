@@ -123,6 +123,31 @@ public partial class BrowserPaneViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 全タブをこのペインから外して返す（ペインを閉じて別のペインへ移すため）。
+    /// 1つずつ <see cref="ReleaseTab"/> で外すと隣のタブが順に表示され、まだ読み込んでいないタブまで全部読み込まれる。
+    /// </summary>
+    internal IReadOnlyList<BrowserTabViewModel> ReleaseAllTabs()
+    {
+        var tabs = Tabs.ToList();
+        Tabs.Clear();
+
+        ActiveTab.IsActive = false;
+        ActiveTab.OnHidden();
+        return tabs;
+    }
+
+    /// <summary>上限を超えた分のタブを、古いもの（左側）から閉じる。表示中のタブは閉じない。</summary>
+    internal void CloseOverflowTabs()
+    {
+        while (Tabs.Count > MaxTabCount)
+        {
+            var index = ReferenceEquals(Tabs[0], ActiveTab) ? 1 : 0;
+            PushClosedTab(Tabs[index], index);
+            Tabs.RemoveAt(index);
+        }
+    }
+
     /// <summary>別のペインから移されたタブを受け取る（表示するかどうかは呼び出し側が決める）。</summary>
     internal void AdoptTab(BrowserTabViewModel tab, int index)
     {
