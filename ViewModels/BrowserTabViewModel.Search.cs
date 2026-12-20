@@ -183,15 +183,16 @@ public partial class BrowserTabViewModel
             return;
         }
 
-        List<FileItemViewModel> cacheResults;
+        var cacheResults = new List<FileItemViewModel>();
+        var succeeded = true;
 
         try
         {
-            cacheResults = await Task.Run(() =>
+            await Task.Run(() =>
             {
                 using var traceScope = trace?.Enter();
 
-                var results = new List<FileItemViewModel>();
+                var results = cacheResults;
                 var nextPublishCount = SearchFirstBatchSize;
 
                 // 除外パス追加直後は、次のスキャンで掃除されるまで除外対象がキャッシュに残っているため、表示前に弾く
@@ -226,7 +227,7 @@ public partial class BrowserTabViewModel
                     {
                         // 打ち切った時点の状態は下の確認でも同じく不一致になるので、そのまま返して弾かせる
                         // （検索バージョンは要求のたびに増えるだけで、一度ずれたら戻らない）
-                        return results;
+                        return;
                     }
 
                     if (!isPublishPoint)
@@ -239,13 +240,13 @@ public partial class BrowserTabViewModel
                     PublishSearchResults(rootPath, pattern, searchVersion, filesOnly, results.ToList(), isComplete: false, trace);
                     nextPublishCount = results.Count * SearchBatchGrowthFactor;
                 }
-
-                return results;
             });
         }
         catch
         {
-            cacheResults = new List<FileItemViewModel>();
+            // 失敗しても取得できた分は見せる。ただし欠けた結果なので、次の入力の絞り込みには使わせない
+            // （控えると、打ち足している間ずっと欠けたままになる）
+            succeeded = false;
         }
 
         if (trace is not null)
@@ -254,14 +255,15 @@ public partial class BrowserTabViewModel
             trace.MarkBackgroundDone();
         }
 
-        PublishSearchResults(rootPath, pattern, searchVersion, filesOnly, cacheResults, isComplete: true, trace);
+        PublishSearchResults(rootPath, pattern, searchVersion, filesOnly, cacheResults, isComplete: true, trace, canNarrow: succeeded);
     }
 
     /// <summary>検索結果を画面へ反映する。全件そろった結果だけ、次の入力で絞り込めるよう控える。</summary>
+    /// <param name="canNarrow">次の入力の絞り込みに使ってよい結果か（失敗・打ち切りで欠けていないか）。</param>
     /// <param name="trace">計測中なら、その記録先（全件そろった反映でログへ書き出す）。</param>
     private void PublishSearchResults(
         string rootPath, NameSearchPattern pattern, int searchVersion, bool filesOnly, List<FileItemViewModel> results, bool isComplete,
-        SearchPerfTrace? trace = null)
+        SearchPerfTrace? trace = null, bool canNarrow = true)
     {
         if (!IsSearchResultStillValid(rootPath, pattern, searchVersion))
         {
@@ -284,10 +286,22 @@ public partial class BrowserTabViewModel
             trace?.RecordUiApply(postedTicks, Stopwatch.GetTimestamp() - applyStarted);
             CompleteSearchPerfTrace(trace, isComplete, superseded: false);
 
+            // 隠れているタブでは一覧を抱えずに手放すことがある（空の一覧を検索結果として控えない）
+            if (!IsSearchResultStillValid(rootPath, pattern, searchVersion))
+            {
+                return;
+            }
+
+            // 照合が重すぎて途中でやめた正規表現は、見つかった分だけの結果であることを検索欄の色で示す
+            if (isComplete && pattern.IsExhausted)
+            {
+                IsSearchQueryInvalid = true;
+            }
+
             // 途中経過から絞り込むと結果が欠けるため、控えるのは全件そろったときだけ。
             // 控えるのは実際に表示したインスタンス —— ReplaceVisibleFileItems は既存の行を
             // 使い回すため、渡した results をそのまま控えると同じ行を二重に抱えることになる
-            if (isComplete)
+            if (isComplete && canNarrow)
             {
                 Volatile.Write(ref _completedSearch, new CompletedSearch(rootPath, pattern.Text, filesOnly, FileItems.ToList()));
             }

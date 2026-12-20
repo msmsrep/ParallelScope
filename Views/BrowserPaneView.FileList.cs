@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ParallelScope.Utilities;
 using ParallelScope.ViewModels;
 
@@ -233,6 +234,9 @@ public partial class BrowserPaneView
             return;
         }
 
+        // 遅らせていた並べ替えが後から走ると、いまクリックした並びを古い指定で上書きしうるため取り消す
+        CancelDeferredSort();
+
         var isAscending = e.Column.SortDirection != ListSortDirection.Ascending;
 
         // 並びはタブごとの状態。DataGrid側はタブを切り替えると失われるため、タブに控えて復元できるようにする
@@ -255,28 +259,120 @@ public partial class BrowserPaneView
         ApplySort(columnKey, isAscending);
     }
 
-    /// <summary>表示中のタブに控えてあるソート順を、一覧へ反映し直す（タブ切り替え時）。</summary>
+    /// <summary>
+    /// 一覧の差し替え時にその場で並べ替え直す件数の上限。検索やAll Filesの段階表示では大きな一覧が
+    /// 立て続けに差し替わり、そのたびに並べ替えるとUIが固まるため、超えたら差し替えが落ち着くまで遅らせる。
+    /// </summary>
+    private const int MaxImmediateSortItemCount = 100_000;
+
+    /// <summary>大きい一覧の並べ替えを遅らせる時間。この間に次の差し替えが来たら数え直す。</summary>
+    private static readonly TimeSpan DeferredSortDelay = TimeSpan.FromMilliseconds(500);
+
+    private DispatcherTimer? _deferredSortTimer;
+
+    // DataGridは ItemsSource が差し替わるとソートを捨てる。フォルダ移動や検索でも差し替わるため、その都度かけ直す
+    private void FileListDataGrid_TargetUpdated(object sender, DataTransferEventArgs e)
+    {
+        if (e.Property != ItemsControl.ItemsSourceProperty || !ReferenceEquals(e.TargetObject, FileListDataGrid))
+        {
+            return;
+        }
+
+        if (FileListDataGrid.Items.Count <= MaxImmediateSortItemCount)
+        {
+            ApplyActiveTabSort();
+            return;
+        }
+
+        // 矢印はすぐ出しておき（タブのソート指定は生きているので消さない）、並べ替えだけ差し替えが落ち着いてから行う
+        ApplyActiveTabSortIndicator();
+        ScheduleDeferredSort();
+    }
+
+    private void ScheduleDeferredSort()
+    {
+        if (_deferredSortTimer is null)
+        {
+            _deferredSortTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = DeferredSortDelay };
+            _deferredSortTimer.Tick += (_, _) => ApplyDeferredSort();
+        }
+
+        _deferredSortTimer.Stop();
+        _deferredSortTimer.Start();
+    }
+
+    /// <summary>遅らせていた並べ替えがあれば今すぐ行う（タブの切り替え直後は待たせずに並べる）。</summary>
+    private void ApplyDeferredSort()
+    {
+        if (_deferredSortTimer is not { IsEnabled: true })
+        {
+            return;
+        }
+
+        _deferredSortTimer.Stop();
+        ApplyActiveTabSort();
+    }
+
+    private void CancelDeferredSort() => _deferredSortTimer?.Stop();
+
+    /// <summary>既定の並び（取得順）に戻す。</summary>
+    private void ClearSort()
+    {
+        if (CollectionViewSource.GetDefaultView(FileListDataGrid.ItemsSource) is ListCollectionView view)
+        {
+            view.CustomSort = null;
+            view.SortDescriptions.Clear();
+        }
+
+        foreach (var column in FileListDataGrid.Columns)
+        {
+            column.SortDirection = null;
+        }
+    }
+
+    /// <summary>表示中のタブに控えてあるソート順を、一覧へ反映し直す（一覧の差し替え時・タブ切り替え時）。</summary>
     private void ApplyActiveTabSort()
     {
+        CancelDeferredSort();
+
         var tab = ActiveTab;
         if (tab.SortColumnKey is not { } columnKey)
         {
             // ソート指定の無いタブは既定の並び（取得順）に戻す
-            if (CollectionViewSource.GetDefaultView(FileListDataGrid.ItemsSource) is ListCollectionView view)
-            {
-                view.CustomSort = null;
-                view.SortDescriptions.Clear();
-            }
-
-            foreach (var column in FileListDataGrid.Columns)
-            {
-                column.SortDirection = null;
-            }
-
+            ClearSort();
             return;
         }
 
         ApplySort(columnKey, tab.IsSortAscending);
+    }
+
+    /// <summary>表示中のタブに控えてあるソート順を、列見出しの矢印にだけ反映する（並べ替えは行わない）。</summary>
+    private void ApplyActiveTabSortIndicator()
+    {
+        var tab = ActiveTab;
+        if (tab.SortColumnKey is { } columnKey)
+        {
+            ApplySortIndicator(columnKey, tab.IsSortAscending);
+            return;
+        }
+
+        foreach (var column in FileListDataGrid.Columns)
+        {
+            column.SortDirection = null;
+        }
+    }
+
+    /// <summary>指定列の見出しにだけ矢印を出し、その列を返す。</summary>
+    private DataGridColumn? ApplySortIndicator(string columnKey, bool isAscending)
+    {
+        var sortedColumn = GetFileListColumnsByKey().GetValueOrDefault(columnKey);
+        var direction = isAscending ? ListSortDirection.Ascending : ListSortDirection.Descending;
+        foreach (var column in FileListDataGrid.Columns)
+        {
+            column.SortDirection = ReferenceEquals(column, sortedColumn) ? direction : null;
+        }
+
+        return sortedColumn;
     }
 
     /// <summary>指定列でファイル一覧を並べ替え、ヘッダーの矢印表示も合わせる。</summary>
@@ -287,14 +383,9 @@ public partial class BrowserPaneView
             return;
         }
 
-        var sortedColumn = GetFileListColumnsByKey().GetValueOrDefault(columnKey);
-        var direction = isAscending ? ListSortDirection.Ascending : ListSortDirection.Descending;
-
         // e.Handled = true にすると既定処理によるヘッダーの矢印表示の更新も行われないため、自前で反映する
-        foreach (var column in FileListDataGrid.Columns)
-        {
-            column.SortDirection = ReferenceEquals(column, sortedColumn) ? direction : null;
-        }
+        var sortedColumn = ApplySortIndicator(columnKey, isAscending);
+        var direction = isAscending ? ListSortDirection.Ascending : ListSortDirection.Descending;
 
         var compareAscending = GetSortComparison(columnKey);
         if (compareAscending is null)

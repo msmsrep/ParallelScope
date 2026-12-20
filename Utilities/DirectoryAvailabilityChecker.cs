@@ -52,8 +52,10 @@ public static class DirectoryAvailabilityChecker
         if (tracker.IsUnreachable(path))
         {
             // つながらないと分かっているボリュームには問い合わせない。表記の整えも行わない
-            // （キャッシュの表記で開かれるので、ほとんどの場合はそろっている）
-            return path;
+            // （キャッシュの表記で開かれるので、ほとんどの場合はそろっている）。
+            // ただし打ち間違い等の無いパスまで開かないよう、キャッシュで開けるかは確かめる
+            var offlineCheck = StartProbe(() => canOpenOffline(path));
+            return !offlineCheck.Wait(ProbeTimeout) || offlineCheck.Result ? path : null;
         }
 
         var probe = StartProbe(() =>

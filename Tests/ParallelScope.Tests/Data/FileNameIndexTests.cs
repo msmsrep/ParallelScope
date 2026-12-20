@@ -277,4 +277,57 @@ public class FileNameIndexTests : IDisposable
 
         Assert.Empty(_index.SearchUnderPath(@"C:\Root", Substring("txt"), () => true)!);
     }
+
+    /// <summary>総当たりが爆発する式と、その対象になる名前（索引・DB・引き直しのどの経路でも遅くなる）。</summary>
+    private static NameSearchPattern SlowRegex() => NameSearchPattern.Create("(A+)+$", useRegex: true);
+
+    private void SeedSlowNames()
+    {
+        _repository.ReplaceEntriesByParentPath(@"C:\Slow", Enumerable.Range(0, 100)
+            .Select(i => File(@"C:\Slow", new string('a', 60) + $"!{i:D3}!"))
+            .Append(File(@"C:\Slow", "a"))
+            .ToList());
+    }
+
+    // 1件の照合が長引く式でも、件数の間隔（索引）・命令数の間隔（DB）を待たずに打ち切る
+    [Theory]
+    [InlineData("index")]
+    [InlineData("database")]
+    [InlineData("changed")]
+    public void SlowRegex_IsAbortedByTime(string source)
+    {
+        SeedSlowNames();
+        _index.Build();
+        if (source == "changed")
+        {
+            _index.MarkParentChanged(@"C:\Slow");
+        }
+
+        var pattern = SlowRegex();
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        bool ShouldAbort() => stopwatch.ElapsedMilliseconds > 20;
+
+        _ = source == "database"
+            ? _repository.EnumerateSearchEntriesUnderPath(@"C:\Slow", pattern, ShouldAbort).ToList()
+            : _index.SearchUnderPath(@"C:\Slow", pattern, ShouldAbort)!.ToList();
+
+        // 時間切れの上限（10件）ではなく、打ち切りで止まっている
+        Assert.False(pattern.IsExhausted);
+    }
+
+    // 上限で照合をやめたときは、そこまでに見つかった分を返す
+    [Fact]
+    public void SlowRegex_ReturnsWhatWasFoundWhenExhausted()
+    {
+        SeedSlowNames();
+        _index.Build();
+
+        var indexPattern = SlowRegex();
+        Assert.Equal("a", Assert.Single(_index.SearchUnderPath(@"C:\Slow", indexPattern)!).Name);
+        Assert.True(indexPattern.IsExhausted);
+
+        var databasePattern = SlowRegex();
+        _ = _repository.EnumerateSearchEntriesUnderPath(@"C:\Slow", databasePattern).ToList();
+        Assert.True(databasePattern.IsExhausted);
+    }
 }

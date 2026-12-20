@@ -28,7 +28,7 @@ public partial class BrowserTabViewModel
             _forwardHistory.Push(CurrentPath);
         }
 
-        var success = LoadFilesInternal(targetPath);
+        var success = LoadFilesInternal(targetPath, isKnownPath: true);
         if (success)
         {
             _host.RecordFolderUsage(CurrentPath);
@@ -53,7 +53,7 @@ public partial class BrowserTabViewModel
             _backHistory.Push(CurrentPath);
         }
 
-        var success = LoadFilesInternal(targetPath);
+        var success = LoadFilesInternal(targetPath, isKnownPath: true);
         if (success)
         {
             _host.RecordFolderUsage(CurrentPath);
@@ -83,6 +83,15 @@ public partial class BrowserTabViewModel
 
     /// <summary>指定フォルダへ移動する。addToHistoryがtrueなら戻る履歴に現在地を積む。</summary>
     public bool NavigateTo(string folderPath, bool addToHistory)
+    {
+        return NavigateTo(folderPath, addToHistory, isKnownPath: false);
+    }
+
+    /// <param name="isKnownPath">
+    /// 以前に開いていた場所へ戻る移動か（復元・開き直し・複製）。切断中でキャッシュに載っていなくても開く
+    /// —— 別の場所へ寄せると、その状態が保存されて再接続しても元のフォルダへ戻らないため。
+    /// </param>
+    internal bool NavigateTo(string folderPath, bool addToHistory, bool isKnownPath)
     {
         if (string.IsNullOrWhiteSpace(folderPath))
         {
@@ -115,7 +124,7 @@ public partial class BrowserTabViewModel
         // 移動先の存在確認は LoadFilesInternal に一本化されている（切断中のNASでは確認自体が
         // ブロックしうるため、二重に確認すると待ち時間が倍になる）。履歴は移動成功時のみ積む
         var previousPath = CurrentPath;
-        var success = LoadFilesInternal(normalizedTargetPath);
+        var success = LoadFilesInternal(normalizedTargetPath, isKnownPath);
 
         if (success && addToHistory)
         {
@@ -136,7 +145,7 @@ public partial class BrowserTabViewModel
     }
 
     /// <summary>現在地・アドレス表示・検索状態を更新し、キャッシュ読込とバックグラウンド更新を開始する。</summary>
-    private bool LoadFilesInternal(string folderPath)
+    private bool LoadFilesInternal(string folderPath, bool isKnownPath)
     {
         // 仮想ノード（Folders / Favorites / Frequently Used）: 実パスではないため存在確認・ライブFS更新は
         // 行わず、対応するフォルダ群をフォルダ行として一覧表示する（サイズはキャッシュから集計）
@@ -172,7 +181,10 @@ public partial class BrowserTabViewModel
             return false;
         }
 
-        var resolvedPath = DirectoryAvailabilityChecker.ResolveExistingOrTimedOut(folderPath, _host.ResolvePathCasing, _host.CanOpenOffline);
+        var resolvedPath = DirectoryAvailabilityChecker.ResolveExistingOrTimedOut(
+            folderPath,
+            _host.ResolvePathCasing,
+            path => isKnownPath || _host.CanOpenOffline(path));
         if (resolvedPath is null)
         {
             return false;
@@ -304,7 +316,7 @@ public partial class BrowserTabViewModel
         // NavigateTo は同一パスへの移動を早期returnで無視するため、控えてあった現在地はここで外す
         CurrentPath = string.Empty;
 
-        if (NavigateTo(path, false))
+        if (NavigateTo(path, false, isKnownPath: true))
         {
             return true;
         }

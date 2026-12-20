@@ -16,9 +16,13 @@ public abstract class ShellTestBase : IDisposable
     protected ShellTestBase()
     {
         var appData = NewTempDirectory();
+        AppDataPath = appData.Path;
         FileCacheRepository = new FileCacheRepository(appData.Path);
         SettingsRepository = new AppSettingsRepository(appData.Path);
     }
+
+    /// <summary>キャッシュDBと settings.json を置いている一時フォルダ。</summary>
+    protected string AppDataPath { get; }
 
     protected FileCacheRepository FileCacheRepository { get; }
 

@@ -110,7 +110,7 @@ public class SplitViewTests : ShellTestBase
     }
 
     [Fact]
-    public void DisableSplitView_DropsTabsThatDoNotFit()
+    public void DisableSplitView_ClosesTheOldestTabsThatDoNotFit()
     {
         var viewModel = CreateViewModel();
         var firstPane = viewModel.ActivePane;
@@ -122,10 +122,20 @@ public class SplitViewTests : ShellTestBase
         }
 
         secondPane.OpenTab(_rootB.Path);
+        firstPane.ActivateTabAt(0);
+        var shownTab = firstPane.ActiveTab;
+        var oldestHiddenTabs = firstPane.Tabs.Skip(1).Take(2).ToList();
+        var movedTabs = secondPane.Tabs.ToList();
 
         viewModel.DisableSplitView();
 
         Assert.Equal(BrowserPaneViewModel.MaxTabCount, firstPane.Tabs.Count);
+        // 閉じる側のタブは全部移り、残る側の古い（左の）タブから閉じる。表示中のタブは閉じない
+        Assert.Equal(movedTabs, firstPane.Tabs.TakeLast(2));
+        Assert.Same(shownTab, firstPane.ActiveTab);
+        Assert.Same(shownTab, firstPane.Tabs[0]);
+        Assert.DoesNotContain(firstPane.Tabs, oldestHiddenTabs.Contains);
+        Assert.True(firstPane.CanReopenClosedTab);
     }
 
     [Fact]

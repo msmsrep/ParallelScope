@@ -128,8 +128,9 @@ public partial class BrowserPaneView
 
         SyncTreeSelectionToCurrentPath();
 
-        // ItemsSource のバインディングが新しいタブの一覧へ差し替わってからソートを適用する
-        Dispatcher.InvokeAsync(ApplyActiveTabSort, System.Windows.Threading.DispatcherPriority.Background);
+        // ソートは一覧の差し替え時（FileListDataGrid_TargetUpdated）にかけ直される。
+        // 大きくて遅らせた場合も、タブの切り替えは1回きりなので待たせずにここでかける
+        Dispatcher.InvokeAsync(ApplyDeferredSort, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     private void NewTabButton_Click(object sender, RoutedEventArgs e) => OpenNewTab();

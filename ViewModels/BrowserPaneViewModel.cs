@@ -123,6 +123,31 @@ public partial class BrowserPaneViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 全タブをこのペインから外して返す（ペインを閉じて別のペインへ移すため）。
+    /// 1つずつ <see cref="ReleaseTab"/> で外すと隣のタブが順に表示され、まだ読み込んでいないタブまで全部読み込まれる。
+    /// </summary>
+    internal IReadOnlyList<BrowserTabViewModel> ReleaseAllTabs()
+    {
+        var tabs = Tabs.ToList();
+        Tabs.Clear();
+
+        ActiveTab.IsActive = false;
+        ActiveTab.OnHidden();
+        return tabs;
+    }
+
+    /// <summary>上限を超えた分のタブを、古いもの（左側）から閉じる。表示中のタブは閉じない。</summary>
+    internal void CloseOverflowTabs()
+    {
+        while (Tabs.Count > MaxTabCount)
+        {
+            var index = ReferenceEquals(Tabs[0], ActiveTab) ? 1 : 0;
+            PushClosedTab(Tabs[index], index);
+            Tabs.RemoveAt(index);
+        }
+    }
+
     /// <summary>別のペインから移されたタブを受け取る（表示するかどうかは呼び出し側が決める）。</summary>
     internal void AdoptTab(BrowserTabViewModel tab, int index)
     {
@@ -142,7 +167,7 @@ public partial class BrowserPaneViewModel : ObservableObject
     /// 新しいタブを開いて表示する。パス省略時は現在のタブと同じ場所を開く。
     /// 上限に達している場合は何もせず null を返す。
     /// </summary>
-    public BrowserTabViewModel? OpenTab(string? path = null)
+    public BrowserTabViewModel? OpenTab(string? path = null, bool isKnownPath = false)
     {
         if (!CanAddTab)
         {
@@ -155,7 +180,7 @@ public partial class BrowserPaneViewModel : ObservableObject
         Tabs.Add(tab);
 
         // 移動は履歴に積まない（開いた直後のタブに「戻る」先は無いため）
-        tab.NavigateTo(path ?? ActiveTab.CurrentPath, false);
+        tab.NavigateTo(path ?? ActiveTab.CurrentPath, false, isKnownPath || path is null);
         ActivateTab(tab);
         return tab;
     }
@@ -163,7 +188,7 @@ public partial class BrowserPaneViewModel : ObservableObject
     /// <summary>指定タブと同じ場所を開く新しいタブを、そのタブの隣に追加する。</summary>
     public BrowserTabViewModel? DuplicateTab(BrowserTabViewModel tab)
     {
-        var duplicated = OpenTab(tab.CurrentPath);
+        var duplicated = OpenTab(tab.CurrentPath, isKnownPath: true);
         if (duplicated is null)
         {
             return null;
@@ -239,7 +264,7 @@ public partial class BrowserPaneViewModel : ObservableObject
         tab.IsActive = true;
 
         // 一覧を持ったまま並べておくとタブ数ぶんメモリを食うため、大きい一覧は手放して読み直す
-        previous.SuspendIfHeavy();
+        previous.OnHidden();
         tab.OnActivated();
         _shell.OnPaneStateChanged();
     }

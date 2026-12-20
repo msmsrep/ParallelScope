@@ -39,7 +39,7 @@ pwsh scripts/ui-tests/Run-UiTests.ps1 -KeepArtifacts       # 成功しても一�
 | ファイル | 内容 |
 | --- | --- |
 | `01-Smoke` | 起動直後の一覧・アドレス欄・ツリー・戻る/進む/上への状態 |
-| `02-Navigation` | ダブルクリック・戻る/進む/上へ・アドレス欄＋Enter・ツリー選択でのフォルダ移動 |
+| `02-Navigation` | ダブルクリック・戻る/進む/上へ・アドレス欄＋Enter・ツリー選択でのフォルダ移動、移動後のソートの維持 |
 | `03-SearchAndAllFiles` | インクリメンタルサーチ（絞り込み・大文字小文字・クリア）とAll Filesの切り替え |
 | `04-Tabs` | `Ctrl+T` / `Ctrl+W` / `Ctrl+Shift+T` / `Ctrl+Tab` / `Ctrl+数字`、閉じるボタン、20タブの上限 |
 | `05-SplitView` | 反対側のペインで開く・メニューからの分割/解除・`F6`・タブのドラッグでのペイン間移動・ペインを閉じる |

@@ -45,7 +45,9 @@ public partial class MainWindowViewModel : IBrowserTabHost
         => PathCasingResolver.Resolve(normalizedPath, _rootPathsSnapshot, IsCachedFolderPath);
 
     bool IBrowserTabHost.CanOpenOffline(string normalizedPath)
-        => _rootPathsSnapshot.Any(root => PathNormalizer.AreSame(root, normalizedPath)) || IsCachedFolderPath(normalizedPath);
+        => _rootPathsSnapshot.Any(root => PathNormalizer.IsAncestorOrSame(normalizedPath, root))
+            || IsCachedFolderPath(normalizedPath)
+            || HasCachedEntries(normalizedPath);
 
     /// <summary>
     /// キャッシュに載っている直下の子フォルダを返す（フォルダツリーがファイルシステムより先に表示するため。
@@ -53,6 +55,18 @@ public partial class MainWindowViewModel : IBrowserTabHost
     /// </summary>
     internal IReadOnlyList<CachedFileSystemEntry> GetCachedSubFolders(string folderPath)
         => _fileCacheRepository.GetSubFoldersByParentPath(folderPath);
+
+    private bool HasCachedEntries(string folderPath)
+    {
+        try
+        {
+            return _fileCacheRepository.ContainsEntriesInParent(folderPath);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private bool IsCachedFolderPath(string fullPath)
     {

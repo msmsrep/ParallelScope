@@ -51,4 +51,51 @@ public class OfflineVolumeTests : ShellTestBase
 
         Wait.ForItemNames(tab, "a.txt", "b.txt");
     }
+
+    // 切断中と分かった後の2回目でも、キャッシュに無いパスは開かない
+    [Fact]
+    public void UnknownFolderOnAnUnreachableVolume_IsRefusedEveryTime()
+    {
+        var tab = CreateViewModel().ActiveTab;
+        var unknown = Path.Combine(_offlineParent, "Typo");
+
+        Assert.False(tab.LoadFiles(unknown));
+        Assert.False(tab.LoadFiles(unknown));
+    }
+
+    // 自身の行は無いが直下のエントリが載っているフォルダと、登録ルートの上のフォルダは開ける
+    [Fact]
+    public void ParentsOfCachedFoldersAndRoots_OpenOnAnUnreachableVolume()
+    {
+        var root = Path.Combine(UnusedDrive.Root, "Top", "Root");
+        SettingsRepository.Save(new AppSettings { RootPaths = { NewTempDirectory().Path, root } });
+        var tab = CreateViewModel().ActiveTab;
+
+        Assert.True(tab.LoadFiles(_offlineParent));
+        Assert.True(tab.LoadFiles(Path.Combine(UnusedDrive.Root, "Top")));
+    }
+
+    // 復元・開き直し・戻るは、キャッシュに無くても元の場所のまま開く（別の場所へ寄せると再接続しても戻らない）
+    [Fact]
+    public void PreviouslyOpenedFolder_IsKeptEvenWhenItIsNotCached()
+    {
+        var unknown = Path.Combine(_offlineParent, "NotCached");
+        SettingsRepository.Save(new AppSettings
+        {
+            RootPaths = { NewTempDirectory().Path },
+            Panes = new() { new PaneStateSettings { Tabs = { new TabStateSettings { Path = unknown } } } }
+        });
+        var viewModel = CreateViewModel();
+        viewModel.SetPlusFeaturesEnabled(true);
+
+        viewModel.RestorePanes(true);
+        Assert.Equal(unknown, viewModel.ActiveTab.CurrentPath);
+
+        var duplicated = viewModel.ActivePane.DuplicateTab(viewModel.ActiveTab);
+        Assert.Equal(unknown, duplicated?.CurrentPath);
+
+        Assert.True(viewModel.ActiveTab.LoadFiles(_offlineFolder));
+        Assert.True(viewModel.ActiveTab.GoBack());
+        Assert.Equal(unknown, viewModel.ActiveTab.CurrentPath);
+    }
 }

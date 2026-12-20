@@ -48,14 +48,14 @@ Visual Studio の場合は、`ParallelScope.Tests.csproj` を開けばテスト�
 | `FileListCsvExporterTests` | `FileListCsvExporter` | 選択列どおりの見出し・行、生バイト出力時の `Size (bytes)` 見出し、RFC 4180のエスケープ（必要な場合だけ引用符で囲む）、UTF-8 BOM、キャンセル |
 | `HiddenItemVisibilityTests` | `HiddenItemVisibility` | 属性で一覧から外れること、片方だけ許可しても両方の属性を持つ項目は出さないこと、属性未取得（旧キャッシュ行）は出すこと、常にReparsePointを飛ばすこと |
 | `NameSearchMatcherTests` | `NameSearchMatcher` | ASCIIの大文字小文字だけを無視する照合（SQLiteのLIKEと同じ畳み方）、ASCIIの大文字へ寄せた並べ替え |
-| `NameSearchPatternTests` | `NameSearchPattern` | 部分一致と正規表現の照合、正規表現での大文字小文字の無視、成立しない式を無効として報告すること、畳んだ名前での照合が元の名前での照合と一致すること |
+| `NameSearchPatternTests` | `NameSearchPattern` | 部分一致と正規表現の照合、正規表現での大文字小文字の無視、成立しない式を無効として報告すること、時間切れが続く式の照合をやめること、畳んだ名前での照合が元の名前での照合と一致すること |
 | `VolumeAvailabilityTrackerTests` | `VolumeAvailabilityTracker` | ボリューム単位で控えること、復帰を確かめて通知すること、フォルダ単位の失敗ではボリュームを控えないこと |
-| `DirectoryAvailabilityCheckerTests` | `DirectoryAvailabilityChecker` | 見えるボリュームでの存在確認と表記の整え、切断中のボリュームのフォルダをキャッシュで開くこと、切断中と分かっているボリュームには問い合わせないこと（2秒の時間切れの側は対象外） |
+| `DirectoryAvailabilityCheckerTests` | `DirectoryAvailabilityChecker` | 見えるボリュームでの存在確認と表記の整え、切断中のボリュームのフォルダをキャッシュで開くこと、切断中と分かっているボリュームには問い合わせないこと、キャッシュに無いパスは開かないこと（2秒の時間切れの側は対象外） |
 | **Data/** | | |
 | `FileCacheRepositoryTests` | `FileCacheRepository` | 一覧の並び順（フォルダ先・名前昇順）、全列のラウンドトリップ、差分書き込みの戻り値、配下ファイルの再帰列挙、検索のLIKEエスケープと正規表現、検索の打ち切り、子フォルダ合計サイズ、直下の子フォルダの取得、索引の大きさの見積もり、`DeleteStaleEntries` の各分岐、キャッシュ内と表記の違うルートでの絞り込み |
 | `FileCacheRepositorySchemaTests` | マイグレーション | `LatestMigrationId` が最後のマイグレーションと一致すること（更新し忘れの検出）、新規・古いDB・最新のDBそれぞれでの起動 |
 | `SqliteDateTimeParseTests` | `FileCacheRepository.ReadDateTime` | 日時列の手書きの解析が `GetDateTime` と同じ値・同じ `Kind` を返すこと、想定外の書式を受け付けず既定の解析へ回すこと |
-| `FileNameIndexTests` | `FileNameIndex` | 索引での検索がキャッシュDBへの検索と同じ内容・同じ並びになること（部分一致・正規表現・範囲の絞り込み）、組み立て後に変わったフォルダの引き直し、上限超過での破棄、見積もりより長い名前（サロゲートペア）でも取りこぼさないこと |
+| `FileNameIndexTests` | `FileNameIndex` | 索引での検索がキャッシュDBへの検索と同じ内容・同じ並びになること（部分一致・正規表現・範囲の絞り込み）、組み立て後に変わったフォルダの引き直し、上限超過での破棄、重い正規表現の打ち切り、見積もりより長い名前（サロゲートペア）でも取りこぼさないこと |
 | `AppSettingsRepositoryTests` | `AppSettingsRepository` | 全設定のラウンドトリップ、ファイル未作成・破損JSON（退避も）・旧形式（プロパティ欠落・型違い）でのフォールバック、遅延書き出し（保存直後でも別インスタンスから読めること、`Flush` でファイルへ書き切ること、保存が無ければファイルを作らないこと） |
 | **Services/** | | |
 | `StoreLicenseServiceTests` | `StoreLicenseService` | ライセンス未取得の間は未購読扱いであること、誤った開発者キーで解放されないこと、`RefreshLicenseAsync` が例外を出さないこと |
@@ -63,19 +63,20 @@ Visual Studio の場合は、`ParallelScope.Tests.csproj` を開けばテスト�
 | `FileItemViewModelTests` | `FileItemViewModel` | 表示用文字列（`SizeText` / `ModifiedTime` / `CreatedTime` / `FullPath`）の生成規則と、生値変更時の `PropertyChanged` 通知 |
 | `FolderItemViewModelTests` | `FolderItemViewModel` | 子フォルダの遅延読み込みが1件ずつのAddではなくコレクション差し替えで反映されること、二重読み込みしないこと、子が無いとき展開ボタンを出さないこと、`Reload` で読み直すこと、キャッシュ由来の子を先に出してライブの結果を差分で寄せること |
 | `NavigationTests` | 戻る/進む/上へ・アドレス入力 | 履歴の行き来、戻った先からの移動で進む履歴を捨てること、同じフォルダ・存在しない・除外したフォルダへの移動の扱い、入力の表記を実際の表記へそろえること |
-| `TabLifecycleTests` | 一覧の読み込みと非表示タブの扱い | キャッシュ由来の一覧をライブの内容で置き換えること、`RefreshCurrentFolder` での読み直し、大きい一覧だけ非表示中に手放して再表示で読み直すこと、スキャン後は表示中のタブだけ読み直し他は次の表示で読み直すこと |
-| `OfflineVolumeTests` | 切断中のボリューム | キャッシュに載っているフォルダはボリュームが見えなくても開けること、復帰時に表示中のタブを読み直すこと |
+| `TabLifecycleTests` | 一覧の読み込みと非表示タブの扱い | キャッシュ由来の一覧をライブの内容で置き換えること（他所が先にキャッシュを書いた場合も）、隠れた後に届いた大きい一覧を抱えないこと、`RefreshCurrentFolder` での読み直し、大きい一覧だけ非表示中に手放して再表示で読み直すこと、スキャン後は表示中のタブだけ読み直し他は次の表示で読み直すこと |
+| `OfflineVolumeTests` | 切断中のボリューム | キャッシュに載っているフォルダはボリュームが見えなくても開けること、載っていないパスは開かないこと、復元・複製・戻るでは載っていなくても元の場所を保つこと、復帰時に表示中のタブを読み直すこと |
 | `ScanningTests` | フルスキャン・フォルダ単位スキャン | 配下の全フォルダの書き込み、変化が無ければ書き換えないこと、消えたフォルダの残骸の掃除、除外フォルダ・見えないルートの扱い、キャンセル時は掃除しないこと、フォルダ単位スキャンの掃除範囲 |
 | `SearchTests` | インクリメンタルサーチ | 現在フォルダ配下のキャッシュからの検索、後から打った検索語が勝つこと、段階表示、途中経過から絞り込まないこと、打ち足しは前回の結果から絞り込むこと、別フォルダへ移ったら使い回さないこと、クリアで直下一覧へ戻ること |
 | `FlatFileViewTests` | All Filesモード | 配下の全ファイルの段階表示、途中でフォルダを移ったら読み込みを捨てること、OFFに戻したときの並び（フォルダ先） |
 | `BrowserTabTests` | 1ペイン内のタブ操作 | 追加・複製・クローズ・切り替え・並べ替え・開き直しと、非表示タブが一覧を手放す基準がタブ数で絞られること |
-| `SplitViewTests` | 2画面表示 | 分割・解除でのタブの移し替えと上限、ペインを閉じる操作、タブのペイン間移動、分割比率・向き、ルート変更が両ペインのツリーへ届くこと |
+| `SplitViewTests` | 2画面表示 | 分割・解除でのタブの移し替えと上限（超えた分は古いものから閉じる）、ペインを閉じる操作、タブのペイン間移動、分割比率・向き、ルート変更が両ペインのツリーへ届くこと |
 | `PaneRestoreTests` | タブ構成・分割状態の保存と復元 | 並び順・表示中のタブ・All Filesモード・2画面構成の復元、消えたフォルダのタブがルートへ寄ること、表示するタブ以外は初回表示まで読み込まないこと（その間の移動は移動先の差し替えだけ）、未購読時は復元せず保存済みの構成も消さないこと |
 | `ColumnLayoutTests` | 列レイアウト | 列幅の保存と、幅のリセットで並び順は残すこと |
 | `PlusFeatureGatingTests` | 無料版とPlusの機能分け | お気に入り・最近・よく使うノードのツリーへの出し入れ、非表示ノードからの退避、同じアクセス実績から「最近」（最終アクセス順）と「よく使う」（回数順）が別々に並ぶこと、購読が切れても保存済みデータを消さないこと、列カスタマイズの既定列へのフォールバック |
 | `TreeNodeSettingsTests` | ツリー最上位ノードの表示/非表示・並び順 | 既定値、非表示にしたノードがツリーから消えること、Foldersは全て隠しても残ること、並び替えの反映、表示中のノードを隠したときの退避、保存と復元、旧設定・未知キーの補完 |
+| `RootPathSettingsTests` | ルートフォルダの登録 | 除外中のルートの登録が、設定を保存し直しても残ること |
 | `HiddenItemSettingsTests` | 隠し・システム属性の表示設定 | 既定が「両方とも表示」であること（更新前と同じ見え方）、保存と復元、購読状態で表示条件が動かないこと、ツリーの列挙条件（`FolderItemViewModel.AttributesToSkip`）への反映 |
-| `RegexSearchSettingTests` | 正規表現検索の設定 | 既定は無効、保存と復元、購読中だけ有効になること、打ちかけの式では一覧を据え置いて検索欄を赤くすること |
+| `RegexSearchSettingTests` | 正規表現検索の設定 | 既定は無効、保存と復元、購読中だけ有効になること、打ちかけの式では一覧を据え置いて検索欄を赤くすること、重すぎて途中でやめた式でも赤くすること |
 | `NameIndexSettingTests` | ファイル名索引の設定 | 既定は無効、保存と復元、購読と設定の両方がそろったときだけ組み立てること、スキャンで書き換えた内容が作り直しなしで検索に出ること |
 | `LanguageSettingTests` | 表示言語の設定 | 既定がOS追従であること、`ApplyLanguage` の即時適用・保存、仮想ノードの表示名の追従、起動時の `ApplySavedLanguage` での復元 |
 | `FolderUsageTrimTests` | アクセス実績の件数上限 | 上限を超えた分が最終アクセスの古い順に捨てられること、回数上位は最近触っていなくても残ること、上限未満なら捨てないこと、新しいフォルダへ移動し続けても超えないこと |

@@ -102,4 +102,25 @@ public class RegexSearchSettingTests : ShellTestBase
         Assert.False(tab.IsSearchQueryInvalid);
         Wait.ForItemNames(tab, "beta.txt");
     }
+
+    // 照合が重すぎて途中でやめた式は、見つかった分だけの結果であることを検索欄の色で示す
+    [Fact]
+    public void ExhaustedPatternFlagsTheQuery()
+    {
+        var sub = Path.Combine(_root.Path, "Sub");
+        FileCacheRepository.ReplaceEntriesByParentPath(sub, Enumerable.Range(0, 20)
+            .Select(i => CacheEntries.File(sub, new string('a', 60) + $"!{i:D3}!"))
+            .ToList());
+        var viewModel = CreateViewModel();
+        viewModel.SetPlusFeaturesEnabled(true);
+        viewModel.SetRegexSearchEnabled(true);
+        var tab = viewModel.ActiveTab;
+
+        tab.SearchQuery = "(a+)+$";
+        Wait.Until(() => tab.IsSearchQueryInvalid, () => "検索欄が赤くなりませんでした");
+
+        tab.SearchQuery = "^a";
+        Assert.False(tab.IsSearchQueryInvalid);
+        Wait.ForItemCount(tab, 20);
+    }
 }

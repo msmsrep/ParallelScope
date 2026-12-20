@@ -368,6 +368,9 @@ public sealed class FileNameIndex
     /// <summary>走査中に打ち切りを確かめる間隔（件数）。部分一致なら数百μs、正規表現でも数ms程度ぶん。</summary>
     private const int AbortCheckInterval = 16_384;
 
+    /// <summary>正規表現は1件の照合が長引きうるため、件数とは別に時間でも打ち切りを確かめる間隔（ms）。</summary>
+    internal const int RegexAbortCheckMilliseconds = 50;
+
     private IEnumerable<CachedFileSystemEntry> EnumerateMatches(
         Snapshot snapshot, string rootPath, NameSearchPattern pattern, Func<bool>? shouldAbort)
     {
@@ -395,7 +398,7 @@ public sealed class FileNameIndex
         // 索引を作ったあとに変わった親フォルダはDBから引き直し、索引側と同じ並びに揃えて混ぜる
         var trace = SearchPerfTrace.Current;
         var changedReadStarted = Stopwatch.GetTimestamp();
-        var changedEntries = ReadChangedParents(changedParentPaths, normalizedRoot, rootPrefix, pattern);
+        var changedEntries = ReadChangedParents(changedParentPaths, normalizedRoot, rootPrefix, pattern, shouldAbort);
         var changedIndex = 0;
         if (trace is not null)
         {
@@ -405,6 +408,8 @@ public sealed class FileNameIndex
 
         var batchRowIds = new List<int>(FetchBatchSize);
         var batchPositions = new Dictionary<int, int>(FetchBatchSize);
+
+        var lastAbortCheck = Environment.TickCount64;
 
         for (var i = 0; i < snapshot.EntryCount; i++)
         {
@@ -416,6 +421,25 @@ public sealed class FileNameIndex
             if (!searchable[snapshot.ParentIds[i]])
             {
                 continue;
+            }
+
+            if (pattern.IsRegex)
+            {
+                // これ以上照合しないので、ここまでに見つかった分を返して終える
+                if (pattern.IsExhausted)
+                {
+                    break;
+                }
+
+                if (shouldAbort is not null && Environment.TickCount64 - lastAbortCheck >= RegexAbortCheckMilliseconds)
+                {
+                    if (shouldAbort())
+                    {
+                        yield break;
+                    }
+
+                    lastAbortCheck = Environment.TickCount64;
+                }
             }
 
             var nameStart = snapshot.NameOffsets[i];
@@ -522,7 +546,7 @@ public sealed class FileNameIndex
 
     /// <summary>索引を作ったあとに変わった親フォルダぶんを引き直し、索引と同じ並びに揃える。</summary>
     private List<(CachedFileSystemEntry Entry, bool IsFolder, string FoldedName)> ReadChangedParents(
-        string[] changedParentPaths, string normalizedRoot, string rootPrefix, NameSearchPattern pattern)
+        string[] changedParentPaths, string normalizedRoot, string rootPrefix, NameSearchPattern pattern, Func<bool>? shouldAbort)
     {
         var entries = new List<(CachedFileSystemEntry Entry, bool IsFolder, string FoldedName)>();
 
@@ -530,7 +554,7 @@ public sealed class FileNameIndex
             .Where(changedParentPath => IsUnderRoot(changedParentPath, normalizedRoot, rootPrefix))
             .ToList();
 
-        foreach (var entry in _repository.GetSearchEntriesInParents(targetParentPaths, pattern))
+        foreach (var entry in _repository.GetSearchEntriesInParents(targetParentPaths, pattern, shouldAbort))
         {
             entries.Add((entry, entry.IsFolder, NameSearchMatcher.FoldAscii(entry.Name)));
         }
