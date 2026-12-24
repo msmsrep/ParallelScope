@@ -378,4 +378,46 @@ public class BrowserTabTests : ShellTestBase
         Assert.False(pane.DuplicateTab(source)!.IsFlatFileViewEnabled);
         Assert.True(pane.DuplicateTab(visible)!.IsFlatFileViewEnabled);
     }
+
+    [Fact]
+    public void OpenTab_FallsBackToTheFirstRootWhenTheCurrentFolderIsGone()
+    {
+        var removed = Directory.CreateDirectory(Path.Combine(_rootB.Path, "Removed")).FullName;
+        var pane = CreatePane();
+        Assert.True(pane.ActiveTab.NavigateTo(removed, true));
+        Directory.Delete(removed);
+
+        var opened = pane.OpenTab();
+
+        Assert.Equal(_rootA.Path, opened!.CurrentPath);
+        Assert.Same(opened, pane.ActiveTab);
+        Assert.Equal(2, pane.Tabs.Count);
+    }
+
+    [Fact]
+    public void OpenTab_WithPathThatIsGone_DoesNotAddATab()
+    {
+        var pane = CreatePane();
+        var first = pane.ActiveTab;
+
+        Assert.Null(pane.OpenTab(Path.Combine(_rootA.Path, "Missing")));
+
+        Assert.Single(pane.Tabs);
+        Assert.Same(first, pane.ActiveTab);
+        Assert.True(first.IsActive);
+    }
+
+    [Fact]
+    public void DuplicateTab_DoesNotAddATabWhenTheFolderIsGone()
+    {
+        var removed = Directory.CreateDirectory(Path.Combine(_rootB.Path, "Removed")).FullName;
+        var pane = CreatePane();
+        var source = pane.OpenTab(removed)!;
+        Directory.Delete(removed);
+
+        Assert.Null(pane.DuplicateTab(source));
+
+        Assert.Equal(2, pane.Tabs.Count);
+        Assert.Same(source, pane.ActiveTab);
+    }
 }
