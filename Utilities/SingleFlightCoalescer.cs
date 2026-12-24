@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace ParallelScope.Utilities;
 
 /// <summary>
@@ -56,35 +58,36 @@ public sealed class SingleFlightCoalescer<TRequest>
     /// <summary>保留中のリクエストが無くなるまでハンドラを順番に実行する。</summary>
     private async Task RunAsync()
     {
-        try
+        while (true)
         {
-            while (true)
-            {
-                TRequest request;
+            TRequest request;
 
-                lock (_gate)
-                {
-                    if (!_hasPendingRequest)
-                    {
-                        _isRunning = false;
-                        return;
-                    }
-
-                    request = _pendingRequest!;
-                    // リクエストがエントリ一覧などの大きなオブジェクトを含む場合に、
-                    // 処理完了後もフィールド経由で保持し続けないようクリアする
-                    _pendingRequest = default;
-                    _hasPendingRequest = false;
-                }
-
-                await _handleAsync(request).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
             lock (_gate)
             {
-                _isRunning = false;
+                if (!_hasPendingRequest)
+                {
+                    // 実行中フラグを下ろすのはここだけにする。ロックを抜けた後でもう一度下ろすと、
+                    // その間に始まった次の実行のフラグまで消し、ハンドラが並行して走ってしまう
+                    _isRunning = false;
+                    return;
+                }
+
+                request = _pendingRequest!;
+                // リクエストがエントリ一覧などの大きなオブジェクトを含む場合に、
+                // 処理完了後もフィールド経由で保持し続けないようクリアする
+                _pendingRequest = default;
+                _hasPendingRequest = false;
+            }
+
+            try
+            {
+                await _handleAsync(request).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // ここで抜けると、実行中に届いて待っている要求が処理されずに残る。
+                // 例外を受け取る相手はいないため、記録だけして次へ進む
+                Debug.WriteLine($"SingleFlightCoalescer: ハンドラが失敗しました: {ex}");
             }
         }
     }

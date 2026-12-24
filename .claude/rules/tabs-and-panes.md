@@ -29,6 +29,7 @@ ViewModelは「シェル」「ペイン」「タブ」の3層構成です。
 右クリックの「このペインを閉じる」（2画面のときだけメニューに出す）は `IBrowserPaneHost.ClosePane(pane, moveTabs: true)` → `MainWindowViewModel.ClosePane` で、閉じるペインを名指しして畳みます（`DisableSplitView()` は「操作対象を残して反対側を閉じる」呼び方をするだけの薄いラッパー）。
 1画面のときに右クリックの「反対側のペインで開く」を選んだ場合は、そこで分割してから開きます（`IBrowserPaneHost.OpenSplitViewPane`。ペインのビューは組み立て時のパスでツリー選択を合わせるため、`ApplySplitViewState()` を呼ぶ前に新しいペインを目的のフォルダへ移しておきます）。
 操作対象のペイン（`ActivePane`）はクリック・フォーカス移動と `F6` で切り替わり、分割中だけ枠線（`BrowserPaneViewModel.ShowsActiveHighlight`）で示します。
+切り替えるときはキーボードフォーカスも一覧へ移します（`BrowserPaneView.FocusFileList`。`UserControl` の `Focus()` は効かず、元のペインに残る）。
 ウィンドウの最小サイズは分割の有無と向きで入れ替えます（左右分割1080px・上下分割700px。`SystemParameters.WorkArea` を超えない範囲で丸める）。
 
 ## ペイン間のタブ移動
@@ -44,9 +45,12 @@ ViewModelは「シェル」「ペイン」「タブ」の3層構成です。
 復元は**購読状態が確定してから1回だけ**行うため（起動直後は未確定）、`MainWindow.ApplyPlusFeatures()` から `MainWindowViewModel.RestorePanes(isPlusActive)` を呼びます。
 ただし確定（パッケージ実行ではStoreへの問い合わせで1秒前後）を待つと一覧の表示がそのぶん遅れるため、**起動直後は前回の起動で確定した購読状態（`AppSettings.LastKnownPlusActive`）を仮の状態として**画面を組み立て・復元し（`MainWindow` のコンストラクタ。課金状況の表示だけは確定まで出さない）、確定後に食い違っていれば直します。
 前回Plusで今回未購読だった場合は `UndoPaneRestore()` で1画面・1タブ（最初のルート）に戻し、保存済みの構成には触れない状態へ戻します（購読の開始・終了の直後だけ一瞬違う見た目になるのは許容している）。
+Storeへの問い合わせが失敗したときは未購読と見なさず、仮の状態を保ちます（`StoreLicenseService.ApplyQueryResult`。非パッケージ実行は未購入で確定）。
 未購読の間は復元せず、保存済みの内容にも触れません —— 復元前の保存は読み込んだ内容をそのまま書き戻すので（`BuildPaneStates()` 等）、未購読で使っている間にタブ構成が消えることはありません。
 ルートが消えている等で移動できなかったタブは最初のルートへ寄せ、それも無理なら（最後の1つを除いて）取り除きます。
 保存済みのタブ構成がある場合、起動時の最初のタブも最初のルートへの移動を控えるだけにし（`InitializeRootFolders` の `_defersInitialNavigation`）、`RestorePanes` で読み込みます（未購読で復元しない場合もそこで最初のルートを読み込む）—— 先にルートを読んでから復元先へ移り直すと、ルートぶんのキャッシュ読み・列挙・書き込みが丸ごと無駄になるためです。
+
+設定の保存でタブを最初のルートへ寄せ直すのは、その変更でルートの配下から外れたタブだけです（アドレス欄からはルート外も開けるため、ルート外というだけでは動かさない。`ApplyRootPaths`）。
 
 ## 複数タブ
 
@@ -55,3 +59,7 @@ ViewModelは「シェル」「ペイン」「タブ」の3層構成です。
 1ペインの上限は20タブ（`BrowserPaneViewModel.MaxTabCount`）で、1画面のときは最後の1つを閉じられません（✕ボタンも出しません。`ShowsTabCloseButton`）。
 2画面のときだけ最後の1つも閉じられ、そのときはタブを残る側へ移さずペインごと畳みます（`BrowserPaneView.CloseTab` → `IBrowserPaneHost.ClosePane(pane, moveTabs: false)`。タブを閉じる操作はすべてこの `CloseTab` を通します）。
 閉じたタブは最大10件ぶんの状態（`ClosedTabState`）をメモリ上に控えて `Ctrl+Shift+T` で開き直します（settings.json には保存しません）。
+フォルダが無くなっていて開けないものは捨てて、その前に閉じたタブを開き直します（空のタブを残さない）。
+戻る/進むも同じく、開けない履歴は捨ててその先の開けるところまで進みます。
+新しいタブ・複製も、開けると分かってからタブ列へ足します（`OpenTab` / `DuplicateTab` は開けなければ `null`）。
+行き先を指定しない `Ctrl+T` と画面の分割だけは、いまのフォルダが無くなっていれば最初のルートを開きます。

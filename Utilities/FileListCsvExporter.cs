@@ -31,6 +31,36 @@ public static class FileListCsvExporter
         bool sizeInBytes,
         CancellationToken token = default)
     {
+        // 直接書くと、途中で失敗したときに書きかけのCSVが残り、上書き先の元の内容も失われる。
+        // 同じフォルダの一時ファイルへ書き切ってから置き換える（別ドライブだと置き換えが一度で済まない）
+        var temporaryPath = $"{filePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            Write(temporaryPath, items, optionalColumns, sizeInBytes, token);
+            File.Move(temporaryPath, filePath, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(temporaryPath);
+            }
+            catch
+            {
+                // 消せなくても、利用者に知らせるべきなのは元の失敗のほう
+            }
+
+            throw;
+        }
+    }
+
+    private static void Write(
+        string filePath,
+        IReadOnlyList<FileItemViewModel> items,
+        IReadOnlyList<string> optionalColumns,
+        bool sizeInBytes,
+        CancellationToken token)
+    {
         using var writer = new StreamWriter(filePath, append: false, Utf8WithBom);
         var builder = new StringBuilder();
 
@@ -49,7 +79,7 @@ public static class FileListCsvExporter
             token.ThrowIfCancellationRequested();
 
             builder.Clear();
-            AppendField(builder, item.Name, isFirst: true);
+            AppendField(builder, EscapeFormula(item.Name), isFirst: true);
             foreach (var column in optionalColumns)
             {
                 AppendField(builder, GetColumnText(item, column, sizeInBytes), isFirst: false);
@@ -63,7 +93,7 @@ public static class FileListCsvExporter
     private static string GetColumnText(FileItemViewModel item, string column, bool sizeInBytes) => column switch
     {
         FileListColumns.Location => item.Location,
-        FileListColumns.Type => item.TypeText,
+        FileListColumns.Type => EscapeFormula(item.TypeText),
         // 生バイト数は桁区切りを付けず、ロケールに依存しない表記で出す（表計算ソフトが数値として読めるように）
         FileListColumns.Size => sizeInBytes
             ? item.SizeBytes?.ToString(CultureInfo.InvariantCulture) ?? string.Empty
@@ -73,6 +103,11 @@ public static class FileListCsvExporter
         FileListColumns.Attributes => item.AttributesText,
         _ => string.Empty
     };
+
+    // ファイル名は他人が決められるため、「=」などで始まる名前がExcelで数式として実行されないよう
+    // 先頭に「'」を付けて文字列にする（Typeも拡張子から作られる。Locationはドライブ名か「\\」で始まるので対象外）
+    private static string EscapeFormula(string value)
+        => value.Length > 0 && value[0] is '=' or '+' or '-' or '@' ? "'" + value : value;
 
     // RFC 4180準拠のエスケープ。区切り・引用符・改行を含む場合のみ引用符で囲む
     // （常に囲むとExcelが全列を文字列として扱ってしまう）

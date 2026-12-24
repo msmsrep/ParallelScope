@@ -1,5 +1,6 @@
 using ParallelScope.Data;
 using ParallelScope.Tests.TestSupport;
+using ParallelScope.Utilities;
 using ParallelScope.ViewModels;
 
 namespace ParallelScope.Tests.ViewModels;
@@ -46,5 +47,29 @@ public class RootPathSettingsTests : ShellTestBase
 
         SaveFromSettingsDialog(viewModel);
         Assert.Equal(new[] { _rootA, _rootB }, viewModel.ActivePane.RootFolders.Select(x => x.Path));
+    }
+
+    // アドレス欄からはルート外も開ける。ルートを変えていない保存で、そこから移してはいけない
+    [Fact]
+    public void SavingSettings_KeepsTabsThatWereOpenedOutsideTheRoots()
+    {
+        var outside = PathNormalizer.Normalize(NewTempDirectory().Path);
+        var viewModel = CreateViewModel();
+        Assert.True(viewModel.ActiveTab.LoadFiles(outside));
+
+        SaveFromSettingsDialog(viewModel);
+
+        Assert.Equal(outside, viewModel.ActiveTab.CurrentPath);
+    }
+
+    [Fact]
+    public void RemovingARoot_MovesTabsUnderItToTheFirstRemainingRoot()
+    {
+        var viewModel = CreateViewModel();
+        Assert.True(viewModel.ActiveTab.LoadFiles(_rootB));
+
+        viewModel.ApplyRootPaths(new[] { _rootA });
+
+        Assert.Equal(PathNormalizer.Normalize(_rootA), viewModel.ActiveTab.CurrentPath);
     }
 }

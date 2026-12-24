@@ -58,5 +58,15 @@ $Scenario = @{
             } while ([DateTime]::Now -lt $deadline)
             Assert-UiEqual 'f299.txt' $first '降順のまま並んでいません。'
         }
+        # 並び順はタブに残るため、並びを前提にする他のステップより後に置く
+        '選択したまま列見出しをダブルクリックしても開かない' = {
+            Set-UiValue 'AddressTextBox' (Get-FixturePath 'Alpha')
+            Send-UiKeys 'enter' -Target 'AddressTextBox'
+            Wait-UiFileRows @('alpha2.md', 'alpha1.txt', 'Sub1')
+            Invoke-UiClick 'Sub1' -Type DataItem
+            Invoke-UiClick 'Name' -Type HeaderItem -Double
+            Start-Sleep -Milliseconds 500
+            Assert-UiEqual (Get-FixturePath 'Alpha') (Get-UiValue 'AddressTextBox') '見出しのダブルクリックで移動しました。'
+        }
     }
 }

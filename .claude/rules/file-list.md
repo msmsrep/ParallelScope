@@ -8,6 +8,7 @@ paths:
   - "Utilities/HiddenItemVisibility.cs"
   - "Utilities/BackgroundWorkGate.cs"
   - "Utilities/SingleFlightCoalescer.cs"
+  - "Utilities/FileListCsvExporter.cs"
 ---
 
 # ファイル一覧の表示
@@ -60,3 +61,8 @@ SQLiteの接続は1本あたり最大16MBのページキャッシュを抱え、
 無料版でも使える設定で、**既定は両方とも表示**です（エクスプローラーの既定とは逆ですが、更新前から見えていたファイルが消えないことを優先しています。`AppSettings` 側もプロパティ初期化子で `true` にしてあり、この設定を持たない既存の settings.json も表示側に倒れます）。
 スキャンとキャッシュは属性に関わらず全件記録し、絞り込みは表示側（`BrowserTabViewModel.ToViewModels`）だけで行うため、切り替えにスキャンし直しは不要です。
 ツリーの子フォルダ列挙は `FolderItemViewModel.AttributesToSkip`（アプリ全体で1つの静的な値）に反映し、変更後は `FolderItemViewModel.Reload()` で読み込み済みの子を捨てて読み直します。
+
+## CSV出力
+
+`FileListCsvExporter` は同じフォルダの一時ファイルへ書き切ってから置き換えます（失敗しても上書き先を壊さない）。
+`=` `+` `-` `@` で始まるName・Typeは、Excelで数式として実行されないよう先頭に `'` を付けます。

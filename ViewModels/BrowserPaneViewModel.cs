@@ -164,10 +164,23 @@ public partial class BrowserPaneViewModel : ObservableObject
     public bool CanReopenClosedTab => _closedTabs.Count > 0;
 
     /// <summary>
-    /// 新しいタブを開いて表示する。パス省略時は現在のタブと同じ場所を開く。
-    /// 上限に達している場合は何もせず null を返す。
+    /// 新しいタブを開いて表示する。パス省略時は現在のタブと同じ場所を開く。表示モードは、いま見ているタブから引き継ぐ。
+    /// 上限に達している場合と、フォルダが無くなっていて開けない場合は、何もせず null を返す。
     /// </summary>
     public BrowserTabViewModel? OpenTab(string? path = null, bool isKnownPath = false)
+    {
+        var isFlatFileViewEnabled = ActiveTab.IsFlatFileViewEnabled;
+        if (path is not null)
+        {
+            return OpenTab(path, isKnownPath, isFlatFileViewEnabled);
+        }
+
+        // 行き先を指定しない操作（Ctrl+T）は、いまのフォルダが消えていても新しいタブを出せるよう最初のルートへ寄せる
+        return OpenTab(ActiveTab.CurrentPath, isKnownPath: true, isFlatFileViewEnabled)
+            ?? (_shell.FirstRootPath is { } firstRoot ? OpenTab(firstRoot, isKnownPath: false, isFlatFileViewEnabled) : null);
+    }
+
+    private BrowserTabViewModel? OpenTab(string path, bool isKnownPath, bool isFlatFileViewEnabled)
     {
         if (!CanAddTab)
         {
@@ -175,20 +188,25 @@ public partial class BrowserPaneViewModel : ObservableObject
         }
 
         var tab = new BrowserTabViewModel(_shell);
-        // 新しいタブは、いま見ているタブの表示モードを引き継ぐ
-        tab.InitializeFlatFileViewEnabled(ActiveTab.IsFlatFileViewEnabled);
-        Tabs.Add(tab);
+        tab.InitializeFlatFileViewEnabled(isFlatFileViewEnabled);
 
-        // 移動は履歴に積まない（開いた直後のタブに「戻る」先は無いため）
-        tab.NavigateTo(path ?? ActiveTab.CurrentPath, false, isKnownPath || path is null);
+        // 移動は履歴に積まない（開いた直後のタブに「戻る」先は無いため）。
+        // タブ列へ足すのは開けると分かってから（先に足すと、開けなかったときに空のタブが残る）
+        if (!tab.NavigateTo(path, false, isKnownPath))
+        {
+            return null;
+        }
+
+        Tabs.Add(tab);
         ActivateTab(tab);
         return tab;
     }
 
-    /// <summary>指定タブと同じ場所を開く新しいタブを、そのタブの隣に追加する。</summary>
+    /// <summary>指定タブと同じ場所を開く新しいタブを、そのタブの隣に追加する。フォルダが無くなっていれば何もしない。</summary>
     public BrowserTabViewModel? DuplicateTab(BrowserTabViewModel tab)
     {
-        var duplicated = OpenTab(tab.CurrentPath, isKnownPath: true);
+        // 表示していないタブも右クリックから複製できるため、モードは複製元のものを使う
+        var duplicated = OpenTab(tab.CurrentPath, isKnownPath: true, tab.IsFlatFileViewEnabled);
         if (duplicated is null)
         {
             return null;
@@ -372,23 +390,30 @@ public partial class BrowserPaneViewModel : ObservableObject
         }
     }
 
-    /// <summary>直前に閉じたタブを、閉じた位置に開き直す（Ctrl+Shift+T）。</summary>
+    /// <summary>
+    /// 直前に閉じたタブを、閉じた位置に開き直す（Ctrl+Shift+T）。
+    /// フォルダが無くなっていて開けないものは捨てて、その前に閉じたタブを開き直す。
+    /// </summary>
     public BrowserTabViewModel? ReopenClosedTab()
     {
-        if (_closedTabs.Count == 0 || !CanAddTab)
+        // 上限に達している間はスタックから取り出さない（後で開き直せるよう残す）
+        while (CanAddTab && _closedTabs.TryPop(out var state))
         {
-            // 上限に達している間はスタックから取り出さない（後で開き直せるよう残す）
-            return null;
+            OnPropertyChanged(nameof(CanReopenClosedTab));
+
+            // タブ列へ足すのは開けると分かってから（先に足すと、開けなかったときに空のタブが残る）
+            var tab = new BrowserTabViewModel(_shell);
+            if (!tab.RestoreClosedState(state))
+            {
+                continue;
+            }
+
+            Tabs.Insert(Math.Clamp(state.Index, 0, Tabs.Count), tab);
+            ActivateTab(tab);
+            return tab;
         }
 
-        var state = _closedTabs.Pop();
-        OnPropertyChanged(nameof(CanReopenClosedTab));
-
-        var tab = new BrowserTabViewModel(_shell);
-        Tabs.Insert(Math.Clamp(state.Index, 0, Tabs.Count), tab);
-        tab.RestoreClosedState(state);
-        ActivateTab(tab);
-        return tab;
+        return null;
     }
 
     private void PushClosedTab(BrowserTabViewModel tab, int index)

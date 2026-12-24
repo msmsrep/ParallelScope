@@ -249,4 +249,64 @@ public class AppSettingsRepositoryTests
         Assert.False(returnedEarly);
         Assert.Equal(new[] { @"C:\InProgress" }, (await loading).RootPaths);
     }
+
+    // 掴まれている間に既定値で上書きすると、読めなかっただけのルートフォルダ等がすべて失われる
+    [Fact]
+    public void Save_DoesNotOverwriteAFileThatCouldNotBeRead()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.Combine("settings.json");
+        File.WriteAllText(path, """{ "RootPaths": ["C:\\Kept"] }""");
+        var repository = new AppSettingsRepository(temp.Path);
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Empty(repository.Load().RootPaths);
+        }
+
+        Assert.True(repository.LoadFailed);
+        repository.Save(new AppSettings());
+        repository.Flush();
+
+        // 読めるようになれば、元の設定のまま保存も再開する
+        Assert.Equal(new[] { @"C:\Kept" }, repository.Load().RootPaths);
+        Assert.False(repository.LoadFailed);
+        repository.Save(new AppSettings { RootPaths = { @"C:\New" } });
+        Assert.Equal(new[] { @"C:\New" }, repository.Load().RootPaths);
+    }
+
+    [Fact]
+    public async Task Load_WaitsForAFileThatIsLockedOnlyBriefly()
+    {
+        using var temp = new TempDirectory();
+        var path = temp.Combine("settings.json");
+        File.WriteAllText(path, """{ "RootPaths": ["C:\\Kept"] }""");
+        var repository = new AppSettingsRepository(temp.Path);
+
+        Task<AppSettings> loading;
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            loading = Task.Run(repository.Load);
+            await Task.Delay(50);
+        }
+
+        Assert.Equal(new[] { @"C:\Kept" }, (await loading).RootPaths);
+        Assert.False(repository.LoadFailed);
+    }
+
+    // 上限を超えた値は、そのままタイマーへ渡すと例外で起動できなくなる
+    [Theory]
+    [InlineData(0, AppSettings.DefaultFullScanIntervalHours)]
+    [InlineData(-1, AppSettings.DefaultFullScanIntervalHours)]
+    [InlineData(1, 1)]
+    [InlineData(AppSettings.MaxFullScanIntervalHours, AppSettings.MaxFullScanIntervalHours)]
+    [InlineData(AppSettings.MaxFullScanIntervalHours + 1, AppSettings.MaxFullScanIntervalHours)]
+    [InlineData(int.MaxValue, AppSettings.MaxFullScanIntervalHours)]
+    public void NormalizeFullScanIntervalHours_KeepsTheIntervalWithinWhatTheTimerAccepts(int hours, int expected)
+    {
+        var normalized = AppSettings.NormalizeFullScanIntervalHours(hours);
+
+        Assert.Equal(expected, normalized);
+        Assert.InRange(TimeSpan.FromHours(normalized).TotalMilliseconds, 1, int.MaxValue);
+    }
 }
