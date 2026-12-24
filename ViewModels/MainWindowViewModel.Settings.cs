@@ -297,6 +297,7 @@ public partial class MainWindowViewModel
             normalizedRootPaths = GetFallbackDriveRoots().ToList();
         }
 
+        var previousRootPaths = _rootPathsSnapshot;
         _rootPaths = normalizedRootPaths;
         // 除外設定に該当するルートはツリーにも横断列挙にも出さない（設定自体は消さずに残す）
         _rootPathsSnapshot = normalizedRootPaths.Where(path => !IsExcludedPath(path)).ToList();
@@ -332,8 +333,11 @@ public partial class MainWindowViewModel
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(tab.CurrentPath)
-                || !_rootPathsSnapshot.Any(rootPath => PathNormalizer.IsAncestorOrSame(rootPath, tab.CurrentPath)))
+            // 寄せ直すのは、この変更でルートの配下から外れたタブだけ。アドレス欄からはルート外も開けるため、
+            // 「いまルート外か」だけで判断すると、列の設定などを保存しただけで開いていた場所から移されてしまう
+            var leftRoots = IsUnderAnyRoot(previousRootPaths, tab.CurrentPath)
+                && !IsUnderAnyRoot(_rootPathsSnapshot, tab.CurrentPath);
+            if (string.IsNullOrWhiteSpace(tab.CurrentPath) || leftRoots)
             {
                 if (_defersInitialNavigation)
                 {
@@ -346,6 +350,9 @@ public partial class MainWindowViewModel
             }
         }
     }
+
+    private static bool IsUnderAnyRoot(IEnumerable<string> rootPaths, string path)
+        => rootPaths.Any(rootPath => PathNormalizer.IsAncestorOrSame(rootPath, path));
 
     /// <summary>現在の設定一式（ルートパス・除外パス・フルスキャン間隔・フラット表示モード・配色テーマ・お気に入り・アクセス実績）をsettings.jsonへ保存する。</summary>
     /// <summary>

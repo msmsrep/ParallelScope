@@ -336,4 +336,46 @@ public class BrowserTabTests : ShellTestBase
 
         Assert.Equal(expected, tab.DisplayName);
     }
+
+    [Fact]
+    public void ReopenClosedTab_SkipsTabsWhoseFolderIsGone()
+    {
+        var removed = Directory.CreateDirectory(Path.Combine(_rootA.Path, "Removed")).FullName;
+        var pane = CreatePane();
+        pane.CloseTab(pane.OpenTab(_rootB.Path)!);
+        pane.CloseTab(pane.OpenTab(removed)!);
+        Directory.Delete(removed);
+
+        var reopened = pane.ReopenClosedTab();
+
+        Assert.Equal(_rootB.Path, reopened!.CurrentPath);
+        Assert.Equal(2, pane.Tabs.Count);
+        Assert.False(pane.CanReopenClosedTab);
+    }
+
+    [Fact]
+    public void ReopenClosedTab_DoesNotLeaveAnEmptyTabWhenNothingCanBeOpened()
+    {
+        var removed = Directory.CreateDirectory(Path.Combine(_rootA.Path, "Removed")).FullName;
+        var pane = CreatePane();
+        pane.CloseTab(pane.OpenTab(removed)!);
+        Directory.Delete(removed);
+
+        Assert.Null(pane.ReopenClosedTab());
+
+        Assert.Single(pane.Tabs);
+    }
+
+    // 表示していないタブも右クリックから複製できる
+    [Fact]
+    public void DuplicateTab_CopiesTheModeOfTheSourceTabNotTheVisibleOne()
+    {
+        var pane = CreatePane();
+        var source = pane.ActiveTab;
+        var visible = pane.OpenTab(_rootB.Path)!;
+        visible.IsFlatFileViewEnabled = true;
+
+        Assert.False(pane.DuplicateTab(source)!.IsFlatFileViewEnabled);
+        Assert.True(pane.DuplicateTab(visible)!.IsFlatFileViewEnabled);
+    }
 }

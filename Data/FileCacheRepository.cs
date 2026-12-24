@@ -364,8 +364,8 @@ public class FileCacheRepository
                 reader.GetString(2),
                 reader.GetBoolean(3),
                 reader.IsDBNull(4) ? null : reader.GetInt64(4),
-                reader.GetDateTime(5),
-                reader.IsDBNull(6) ? null : reader.GetDateTime(6),
+                ReadDateTime(reader, 5),
+                reader.IsDBNull(6) ? null : ReadDateTime(reader, 6),
                 reader.IsDBNull(7) ? null : reader.GetInt32(7));
         }
     }

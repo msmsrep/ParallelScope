@@ -45,7 +45,7 @@ Visual Studio の場合は、`ParallelScope.Tests.csproj` を開けばテスト�
 | `FileListColumnsTests` | `FileListColumns` | 列キー定義の整合性（`AllColumns` = Name + `OptionalColumns`、重複なし）。キーは settings.json に保存されるため崩すと既存設定が壊れる |
 | `SingleFlightCoalescerTests` | `SingleFlightCoalescer<T>` | 実行中のリクエストが最新1件へ統合されること、ハンドラが直列に走ること（複数スレッドから投げ続けても重ならないこと）、ハンドラが例外を投げた後も、待っていた要求と後続を処理できること |
 | `BackgroundWorkGateTests` | `BackgroundWorkGate` | 処理の戻り値を返すこと、同時に走る本数が上限を超えないこと、処理が例外を投げても枠が返ること |
-| `FileListCsvExporterTests` | `FileListCsvExporter` | 選択列どおりの見出し・行、生バイト出力時の `Size (bytes)` 見出し、RFC 4180のエスケープ（必要な場合だけ引用符で囲む）、UTF-8 BOM、キャンセル |
+| `FileListCsvExporterTests` | `FileListCsvExporter` | 選択列どおりの見出し・行、生バイト出力時の `Size (bytes)` 見出し、RFC 4180のエスケープ（必要な場合だけ引用符で囲む）、UTF-8 BOM、キャンセル、失敗時に上書き先を壊さないこと、数式と読まれる名前の無効化 |
 | `HiddenItemVisibilityTests` | `HiddenItemVisibility` | 属性で一覧から外れること、片方だけ許可しても両方の属性を持つ項目は出さないこと、属性未取得（旧キャッシュ行）は出すこと、常にReparsePointを飛ばすこと |
 | `NameSearchMatcherTests` | `NameSearchMatcher` | ASCIIの大文字小文字だけを無視する照合（SQLiteのLIKEと同じ畳み方）、ASCIIの大文字へ寄せた並べ替え |
 | `NameSearchPatternTests` | `NameSearchPattern` | 部分一致と正規表現の照合、正規表現での大文字小文字の無視、成立しない式を無効として報告すること、時間切れが続く式の照合をやめること、畳んだ名前での照合が元の名前での照合と一致すること |
@@ -58,7 +58,7 @@ Visual Studio の場合は、`ParallelScope.Tests.csproj` を開けばテスト�
 | `FileNameIndexTests` | `FileNameIndex` | 索引での検索がキャッシュDBへの検索と同じ内容・同じ並びになること（部分一致・正規表現・範囲の絞り込み）、組み立て後に変わったフォルダの引き直し、上限超過での破棄、重い正規表現の打ち切り、見積もりより長い名前（サロゲートペア）でも取りこぼさないこと |
 | `AppSettingsRepositoryTests` | `AppSettingsRepository` | 全設定のラウンドトリップ、ファイル未作成・破損JSON（退避も）・旧形式（プロパティ欠落・型違い）でのフォールバック、遅延書き出し（保存直後でも別インスタンスから読めること、`Flush` でファイルへ書き切ること、保存が無ければファイルを作らないこと）、読めなかった設定ファイルを上書きしないこと、フルスキャン間隔の範囲 |
 | **Services/** | | |
-| `StoreLicenseServiceTests` | `StoreLicenseService` | ライセンス未取得の間は未購読扱いであること、誤った開発者キーで解放されないこと、`RefreshLicenseAsync` が例外を出さないこと |
+| `StoreLicenseServiceTests` | `StoreLicenseService` | ライセンス未取得の間は未購読扱いであること、誤った開発者キーで解放されないこと、`RefreshLicenseAsync` が例外を出さないこと、問い合わせの失敗では仮の状態を保つこと |
 | **ViewModels/** | | |
 | `FileItemViewModelTests` | `FileItemViewModel` | 表示用文字列（`SizeText` / `ModifiedTime` / `CreatedTime` / `FullPath`）の生成規則と、生値変更時の `PropertyChanged` 通知 |
 | `FolderItemViewModelTests` | `FolderItemViewModel` | 子フォルダの遅延読み込みが1件ずつのAddではなくコレクション差し替えで反映されること、二重読み込みしないこと、子が無いとき展開ボタンを出さないこと、`Reload` で読み直すこと、キャッシュ由来の子を先に出してライブの結果を差分で寄せること |
@@ -68,7 +68,7 @@ Visual Studio の場合は、`ParallelScope.Tests.csproj` を開けばテスト�
 | `ScanningTests` | フルスキャン・フォルダ単位スキャン | 配下の全フォルダの書き込み、変化が無ければ書き換えないこと、消えたフォルダの残骸の掃除、除外フォルダ・見えないルート・アクセスを拒否されたフォルダの扱い、キャンセル時は掃除しないこと、フォルダ単位スキャンの掃除範囲 |
 | `SearchTests` | インクリメンタルサーチ | 現在フォルダ配下のキャッシュからの検索、後から打った検索語が勝つこと、段階表示、途中経過から絞り込まないこと、打ち足しは前回の結果から絞り込むこと、別フォルダへ移ったら使い回さないこと、クリアで直下一覧へ戻ること |
 | `FlatFileViewTests` | All Filesモード | 配下の全ファイルの段階表示、途中でフォルダを移ったら読み込みを捨てること、OFFに戻したときの並び（フォルダ先） |
-| `BrowserTabTests` | 1ペイン内のタブ操作 | 追加・複製・クローズ・切り替え・並べ替え・開き直しと、非表示タブが一覧を手放す基準がタブ数で絞られること |
+| `BrowserTabTests` | 1ペイン内のタブ操作 | 追加・複製・クローズ・切り替え・並べ替え・開き直しと、非表示タブが一覧を手放す基準がタブ数で絞られること、無くなったフォルダの閉じたタブを飛ばすこと |
 | `SplitViewTests` | 2画面表示 | 分割・解除でのタブの移し替えと上限（超えた分は古いものから閉じる）、ペインを閉じる操作、タブのペイン間移動、分割比率・向き、ルート変更が両ペインのツリーへ届くこと |
 | `PaneRestoreTests` | タブ構成・分割状態の保存と復元 | 並び順・表示中のタブ・All Filesモード・2画面構成の復元、消えたフォルダのタブがルートへ寄ること、表示するタブ以外は初回表示まで読み込まないこと（その間の移動は移動先の差し替えだけ）、未購読時は復元せず保存済みの構成も消さないこと |
 | `ColumnLayoutTests` | 列レイアウト | 列幅の保存と、幅のリセットで並び順は残すこと |

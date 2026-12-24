@@ -73,4 +73,41 @@ public class StoreLicenseServiceTests
             Environment.SetEnvironmentVariable(name, original);
         }
     }
+
+    // Storeの一時的なエラーで、購読中の人のPlus機能を止めない
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ApplyQueryResult_KeepsTheProvisionalStateWhenTheQueryFailed(bool provisional)
+    {
+        var service = new StoreLicenseService();
+        service.ApplyProvisionalState(provisional);
+
+        service.ApplyQueryResult(new(null, IsConfirmed: false, false, false));
+
+        Assert.Equal(provisional, service.IsPlusActive);
+    }
+
+    [Fact]
+    public void ApplyQueryResult_TurnsPlusOffWhenConfirmedAsNotPurchased()
+    {
+        var service = new StoreLicenseService();
+        service.ApplyProvisionalState(true);
+
+        service.ApplyQueryResult(new(null, IsConfirmed: true, false, false));
+
+        Assert.False(service.IsPlusActive);
+    }
+
+    // 非パッケージ実行は「確かめられなかった」ではなく未購入で確定する（仮の値が残り続けないように）
+    [Fact]
+    public async Task RefreshLicenseAsync_WithoutPackageIdentity_IsConfirmedAsNotPurchased()
+    {
+        var service = new StoreLicenseService();
+        service.ApplyProvisionalState(true);
+
+        await WithDebugPlusEnvironmentVariable(null, service.RefreshLicenseAsync);
+
+        Assert.False(service.IsPlusActive);
+    }
 }

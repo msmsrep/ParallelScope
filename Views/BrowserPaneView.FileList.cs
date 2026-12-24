@@ -186,6 +186,26 @@ public partial class BrowserPaneView
         return Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
+    /// <summary>
+    /// ファイル一覧へキーボードフォーカスを移す（操作対象のペインを切り替えたとき）。
+    /// ペイン自体（UserControl）はフォーカスを受け取れず、Focus() を呼んでも元のペインに残る。
+    /// </summary>
+    internal void FocusFileList()
+    {
+        // DataGrid自体にフォーカスがあるだけでは矢印キーが効かないため、選択中（無ければ先頭）の行のセルへ移す。
+        // 画面外の行にはコンテナが無いので、そのときはスクロール位置を動かさず一覧自体へ移す
+        var item = FileListDataGrid.SelectedItem ?? FileListDataGrid.Items.Cast<object>().FirstOrDefault();
+        if (item is not null
+            && FileListDataGrid.ItemContainerGenerator.ContainerFromItem(item) is DataGridRow row
+            && GetAncestor<DataGridCell>(FileListDataGrid.Columns[0].GetCellContent(row)) is { } cell
+            && cell.Focus())
+        {
+            return;
+        }
+
+        FileListDataGrid.Focus();
+    }
+
     // 中クリックされたフォルダ行を新しいタブで開く
     private void FileListDataGrid_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {

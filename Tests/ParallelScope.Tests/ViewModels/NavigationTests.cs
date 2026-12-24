@@ -174,4 +174,37 @@ public class NavigationTests : ShellTestBase
 
         Assert.False(tab.CanGoBack);
     }
+
+    // 開けない履歴で止まると、その先へ戻れなくなる
+    [Fact]
+    public void GoBack_SkipsDeletedFoldersAndKeepsTheForwardHistoryClean()
+    {
+        var tab = StartAtRoot();
+        tab.LoadFiles(_alpha);
+        tab.LoadFiles(_beta);
+        Directory.Delete(_alpha, recursive: true);
+
+        Assert.True(tab.GoBack());
+        Assert.Equal(_root, tab.CurrentPath);
+
+        Assert.True(tab.GoForward());
+        Assert.Equal(_beta, tab.CurrentPath);
+        Assert.False(tab.CanGoForward);
+    }
+
+    // A → 削除済み → A と移動していた場合、飛ばした先が現在地になる
+    [Fact]
+    public void GoBack_WithNowhereElseToGo_StaysPutWithoutDuplicatingTheCurrentFolder()
+    {
+        var tab = StartAtRoot();
+        tab.LoadFiles(_alpha);
+        tab.LoadFiles(_root);
+        Directory.Delete(_alpha, recursive: true);
+
+        Assert.False(tab.GoBack());
+
+        Assert.Equal(_root, tab.CurrentPath);
+        Assert.False(tab.CanGoBack);
+        Assert.False(tab.CanGoForward);
+    }
 }

@@ -454,6 +454,7 @@
     <li>In the save dialog, the <strong>"Save as type"</strong> box picks how the Size column is written: <em>sizes as displayed</em> (<code>11.8 MB</code>) or <em>sizes in bytes</em> (<code>12345678</code>, under the header "Size (bytes)"). Pick the byte form when you want to total or sort sizes in a spreadsheet. Your choice becomes the default next time.</li>
     <li>The file name defaults to <code>ParallelScope_&lt;folder&gt;_&lt;date&gt;_&lt;time&gt;.csv</code>.</li>
     <li>The file is written as UTF-8 with a BOM, so Excel opens non-ASCII names and paths without garbling them.</li>
+    <li>Names that start with <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> are written with a leading <code>'</code>, so a spreadsheet does not run them as formulas.</li>
   </ul>
 </section>
 

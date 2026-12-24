@@ -14,48 +14,37 @@ public partial class BrowserTabViewModel
     }
 
     /// <summary>戻る履歴の1つ前のフォルダへ移動する。</summary>
-    public bool GoBack()
-    {
-        if (!CanGoBack)
-        {
-            return false;
-        }
-
-        var targetPath = _backHistory.Pop();
-
-        if (!string.IsNullOrEmpty(CurrentPath))
-        {
-            _forwardHistory.Push(CurrentPath);
-        }
-
-        var success = LoadFilesInternal(targetPath, isKnownPath: true);
-        if (success)
-        {
-            _host.RecordFolderUsage(CurrentPath);
-        }
-
-        NotifyNavigationStateChanged();
-        return success;
-    }
+    public bool GoBack() => GoThroughHistory(_backHistory, _forwardHistory);
 
     /// <summary>進む履歴の1つ先のフォルダへ移動する。</summary>
-    public bool GoForward()
+    public bool GoForward() => GoThroughHistory(_forwardHistory, _backHistory);
+
+    /// <summary>
+    /// 履歴をたどって移動する。削除済みなどで開けない履歴は捨てて、その先の開けるところまで進む
+    /// （開けない1件で止まると、そこより先の履歴へ戻れなくなるため）。
+    /// </summary>
+    private bool GoThroughHistory(Stack<string> source, Stack<string> destination)
     {
-        if (!CanGoForward)
+        var previousPath = CurrentPath;
+        var success = false;
+
+        while (!success && source.Count > 0)
         {
-            return false;
+            var targetPath = source.Pop();
+
+            // 開けない履歴を飛ばした先が現在地のこともある（A → 削除済み → A）。押しても動かないので飛ばす
+            success = !string.Equals(targetPath, previousPath, StringComparison.OrdinalIgnoreCase)
+                && LoadFilesInternal(targetPath, isKnownPath: true);
         }
 
-        var targetPath = _forwardHistory.Pop();
-
-        if (!string.IsNullOrEmpty(CurrentPath))
-        {
-            _backHistory.Push(CurrentPath);
-        }
-
-        var success = LoadFilesInternal(targetPath, isKnownPath: true);
         if (success)
         {
+            // 現在地を反対側へ積むのは移動できたときだけ（先に積むと、失敗したときに現在地が重複する）
+            if (!string.IsNullOrEmpty(previousPath))
+            {
+                destination.Push(previousPath);
+            }
+
             _host.RecordFolderUsage(CurrentPath);
         }
 
