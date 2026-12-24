@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using ParallelScope.Data;
 using ParallelScope.Tests.TestSupport;
 using ParallelScope.Utilities;
@@ -170,5 +172,38 @@ public class ScanningTests : ShellTestBase
 
         Assert.Equal(0, await viewModel.ScanFolderSubtreeAsync(sub));
         Assert.Empty(CachedNames("Sub"));
+    }
+
+    // 権限を一時的に失っただけのフォルダを「空」と取り違えると、配下のキャッシュまで消える
+    [Fact]
+    public async Task FullScan_KeepsTheCacheOfFoldersThatDenyAccess()
+    {
+        SaveRoots(new[] { _root });
+        var viewModel = CreateViewModel();
+        await viewModel.FullScanConfiguredRootsAsync(CancellationToken.None);
+        var gone = Path.Combine(_root, "Gone");
+        FileCacheRepository.ReplaceEntriesByParentPath(gone, new[] { CacheEntries.File(gone, "stale.txt") });
+
+        var sub = new DirectoryInfo(Path.Combine(_root, "Sub"));
+        var denyListing = new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var security = sub.GetAccessControl();
+        security.AddAccessRule(denyListing);
+        sub.SetAccessControl(security);
+        try
+        {
+            Assert.Throws<UnauthorizedAccessException>(() => sub.GetFiles());
+            await viewModel.FullScanConfiguredRootsAsync(CancellationToken.None);
+        }
+        finally
+        {
+            security.RemoveAccessRule(denyListing);
+            sub.SetAccessControl(security);
+        }
+
+        Assert.Equal(new[] { "Deep", "middle.txt" }, CachedNames("Sub"));
+        Assert.Equal(new[] { "bottom.txt" }, CachedNames("Sub", "Deep"));
+        // 読めないフォルダが1つあっても、ほかの残骸の掃除は止めない
+        Assert.Empty(CachedNames("Gone"));
     }
 }

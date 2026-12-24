@@ -10,7 +10,7 @@ public partial class MainWindowViewModel
     /// <summary>起動時に読み込んだ保存済み設定を反映し、ルートフォルダ一覧を構築する。</summary>
     private void InitializeRootFolders(AppSettings settings)
     {
-        _fullScanIntervalHours = NormalizeFullScanIntervalHours(settings.FullScanIntervalHours);
+        _fullScanIntervalHours = AppSettings.NormalizeFullScanIntervalHours(settings.FullScanIntervalHours);
         SetExcludedPaths(settings.ExcludedPaths);
         // プロパティセッター経由だとCurrentPath未設定の状態でリクエストが走ってしまうため、副作用の無い初期化用APIで読み込む
         ActiveTab.InitializeFlatFileViewEnabled(settings.IsFlatFileViewEnabled);
@@ -247,7 +247,7 @@ public partial class MainWindowViewModel
         var hiddenItemVisibilityChanged = _showHiddenItems != showHiddenItems || _showSystemItems != showSystemItems;
         _showHiddenItems = showHiddenItems;
         _showSystemItems = showSystemItems;
-        _fullScanIntervalHours = NormalizeFullScanIntervalHours(fullScanIntervalHours);
+        _fullScanIntervalHours = AppSettings.NormalizeFullScanIntervalHours(fullScanIntervalHours);
         SetExcludedPaths(excludedPaths);
         _visibleColumns = NormalizeVisibleColumns(visibleColumns?.ToList());
         _columnOrder = NormalizeColumnOrder(columnOrder?.ToList());
@@ -353,6 +353,9 @@ public partial class MainWindowViewModel
     /// 通常の読み出しはリポジトリ側が読む前に反映するため、ここを呼ぶ必要はない。
     /// </summary>
     public void FlushPendingSettings() => _appSettingsRepository.Flush();
+
+    /// <summary>設定ファイルを読めずに既定値で起動しているか（<see cref="AppSettingsRepository.LoadFailed"/>）。</summary>
+    public bool IsSettingsLoadFailed => _appSettingsRepository.LoadFailed;
 
     private void SaveSettings()
     {
@@ -571,11 +574,6 @@ public partial class MainWindowViewModel
                 yield return normalized;
             }
         }
-    }
-
-    private static int NormalizeFullScanIntervalHours(int hours)
-    {
-        return hours > 0 ? hours : AppSettings.DefaultFullScanIntervalHours;
     }
 
     /// <summary>指定パスが除外設定に該当するか（自身または祖先が除外パスに含まれるか）を判定する。</summary>

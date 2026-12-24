@@ -11,7 +11,9 @@ public partial class MainWindowViewModel
     private static readonly EnumerationOptions NonRecursiveEnumerationOptions = new()
     {
         RecurseSubdirectories = false,
-        IgnoreInaccessible = true,
+        // 直下だけの列挙なので、true にするとアクセスを拒否されたフォルダが例外にならず「空」に見え、
+        // キャッシュを空で上書きしてしまう
+        IgnoreInaccessible = false,
         AttributesToSkip = FileAttributes.ReparsePoint
     };
 
@@ -111,9 +113,13 @@ public partial class MainWindowViewModel
         // 一時的に見えないだけのフォルダのキャッシュを「削除された」と誤認して消してしまう
         var completedRootPaths = new List<string>();
 
+        // アクセスを拒否されたフォルダ。C:\ のように常に読めないフォルダを含むルートもあるため、
+        // ルートを未完走にはせず（掃除が二度と走らなくなる）、その配下だけを掃除から外す
+        var accessDeniedPaths = new List<string>();
+
         foreach (var rootPath in rootPaths)
         {
-            var (updatedCount, completed) = ScanSingleSubtree(rootPath, visitedDirectories, token);
+            var (updatedCount, completed) = ScanSingleSubtree(rootPath, visitedDirectories, accessDeniedPaths, token);
             updatedFolderCount += updatedCount;
 
             if (token.IsCancellationRequested)
@@ -137,7 +143,7 @@ public partial class MainWindowViewModel
         {
             try
             {
-                _fileCacheRepository.DeleteStaleEntries(completedRootPaths, allConfiguredRootPaths, visitedDirectories);
+                _fileCacheRepository.DeleteStaleEntries(completedRootPaths, allConfiguredRootPaths, visitedDirectories, accessDeniedPaths);
                 _fileCacheRepository.TruncateWal();
                 // スキャン中に増えたプール接続が抱えるページキャッシュ等のネイティブメモリを解放する
                 _fileCacheRepository.ReleasePooledConnections();
@@ -171,7 +177,11 @@ public partial class MainWindowViewModel
     /// バッチ書き込み・訪問済み管理・失敗分類はウェーブ間の逐次部分で行い、共有状態の競合を避ける。
     /// Completed はルートを完走できたかどうか（ネットワーク切断等で打ち切った場合は false）。
     /// </summary>
-    private (int UpdatedFolderCount, bool Completed) ScanSingleSubtree(string rootPath, HashSet<string> visitedDirectories, CancellationToken token)
+    private (int UpdatedFolderCount, bool Completed) ScanSingleSubtree(
+        string rootPath,
+        HashSet<string> visitedDirectories,
+        List<string> accessDeniedPaths,
+        CancellationToken token)
     {
         var pendingDirectories = new Stack<string>();
         pendingDirectories.Push(rootPath);
@@ -184,6 +194,7 @@ public partial class MainWindowViewModel
         var waveCapacity = DirectoryEnumerationParallelOptions.MaxDegreeOfParallelism * 4;
         var wave = new List<string>(waveCapacity);
         var waveEntries = new List<CachedFileSystemEntry>?[waveCapacity];
+        var waveAccessDenied = new bool[waveCapacity];
 
         while (pendingDirectories.Count > 0)
         {
@@ -226,6 +237,8 @@ public partial class MainWindowViewModel
             // 失敗原因の分類（切断か削除か）は Directory.Exists を伴うため逐次側で行う
             Parallel.For(0, wave.Count, DirectoryEnumerationParallelOptions, i =>
             {
+                waveAccessDenied[i] = false;
+
                 if (token.IsCancellationRequested)
                 {
                     waveEntries[i] = null;
@@ -235,6 +248,11 @@ public partial class MainWindowViewModel
                 try
                 {
                     waveEntries[i] = ReadEntriesFromFileSystem(wave[i]);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    waveEntries[i] = null;
+                    waveAccessDenied[i] = true;
                 }
                 catch
                 {
@@ -263,6 +281,12 @@ public partial class MainWindowViewModel
                         completed = false;
                         abortScan = true;
                         break;
+                    }
+
+                    if (waveAccessDenied[i])
+                    {
+                        accessDeniedPaths.Add(normalizedPath);
+                        continue;
                     }
 
                     if (Directory.Exists(normalizedPath))
@@ -351,7 +375,7 @@ public partial class MainWindowViewModel
     /// 1フォルダ直下のファイル/フォルダを列挙し、種別→名前の順でソートして返す。
     /// 列挙で得た DirectoryInfo/FileInfo はメタデータ（サイズ・更新日時）が設定済みで返されるため、
     /// ここでの変換は追加のI/Oを伴わない。並列化はディレクトリ単位（ScanSingleSubtree側）で行う。
-    /// 列挙自体の失敗（ネットワーク切断・フォルダ消失等）は例外として呼び出し元へ伝える。
+    /// 列挙自体の失敗（ネットワーク切断・フォルダ消失・アクセス拒否等）は例外として呼び出し元へ伝える。
     /// ここで握りつぶして空リストを返すと「本当に空のフォルダ」と区別できず、
     /// NASの瞬断などで既存キャッシュが空で上書きされてしまう。
     /// </summary>

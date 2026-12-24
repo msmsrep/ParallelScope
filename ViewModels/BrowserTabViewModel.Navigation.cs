@@ -98,6 +98,11 @@ public partial class BrowserTabViewModel
             return false;
         }
 
+        if (!IsNormalizablePath(folderPath))
+        {
+            return false;
+        }
+
         // まだ一度も表示していない復元中のタブは、控えてある移動先を差し替えるだけにする
         // （読み込みは初回表示のときにまとめて行う）
         if (_pendingRestorePath is not null)
@@ -142,6 +147,23 @@ public partial class BrowserTabViewModel
 
         NotifyNavigationStateChanged();
         return success;
+    }
+
+    /// <summary>
+    /// パスとして解釈できる文字列か。アドレス欄には何でも貼り付けられ、NUL文字や長すぎる文字列は
+    /// 正規化が例外を投げてアプリごと落ちるため、移動できないパスとして扱う。
+    /// </summary>
+    private static bool IsNormalizablePath(string path)
+    {
+        try
+        {
+            PathNormalizer.Normalize(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     /// <summary>現在地・アドレス表示・検索状態を更新し、キャッシュ読込とバックグラウンド更新を開始する。</summary>

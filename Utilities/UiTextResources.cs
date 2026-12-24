@@ -134,8 +134,9 @@ internal static class UiTextResources
         ["Settings.InvalidPath"] = "The path format is invalid.",
         ["Settings.FolderNotFound"] = "The specified folder does not exist.",
         ["Settings.SaveErrorCaption"] = "Save Error",
+        ["Settings.LoadFailed"] = "The settings file could not be read, so ParallelScope started with default settings.\n\nTo protect your saved settings, changes made now will not be saved. Please restart ParallelScope.",
         ["Settings.NoRootFolder"] = "Please add at least one target root folder.",
-        ["Settings.InvalidInterval"] = "Enter the auto full scan interval as a positive number of hours.",
+        ["Settings.InvalidInterval"] = "Enter the auto full scan interval as a whole number of hours from 1 to {0}.",
 
         // 設定画面: 表示列
         ["Settings.Columns.Header"] = "Display Columns",
@@ -336,8 +337,9 @@ internal static class UiTextResources
         ["Settings.InvalidPath"] = "パスの形式が正しくありません。",
         ["Settings.FolderNotFound"] = "指定されたフォルダーは存在しません。",
         ["Settings.SaveErrorCaption"] = "保存エラー",
+        ["Settings.LoadFailed"] = "設定ファイルを読み込めなかったため、既定の設定で起動しました。\n\n保存済みの設定を守るため、この間の変更は保存されません。ParallelScopeを起動し直してください。",
         ["Settings.NoRootFolder"] = "対象のルートフォルダーを1つ以上追加してください。",
-        ["Settings.InvalidInterval"] = "自動フルスキャンの間隔は、正の整数（時間）で入力してください。",
+        ["Settings.InvalidInterval"] = "自動フルスキャンの間隔は、1～{0}の整数（時間）で入力してください。",
 
         // 設定画面: 表示列
         ["Settings.Columns.Header"] = "表示する列",

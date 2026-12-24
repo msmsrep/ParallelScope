@@ -50,8 +50,59 @@ public class FileCacheRepository
         var dbPath = Path.Combine(appDataDir, "ParallelScope.sqlite");
 
         _dbOptions = BuildDbOptions(dbPath);
-        MigrateDatabaseAndApplyPragmas(dbPath);
+
+        try
+        {
+            MigrateDatabaseAndApplyPragmas(dbPath);
+        }
+        catch (SqliteException ex) when (IsCorruption(ex))
+        {
+            // 退避を when に書かないこと。フィルターは内側の using が接続を閉じるより先に評価されるため、ファイルを動かせない
+            if (!TrySetAsideBrokenDatabase(dbPath))
+            {
+                throw;
+            }
+
+            // 中身はスキャンで作り直せるキャッシュなので、壊れていても起動は止めずに空から始める
+            MigrateDatabaseAndApplyPragmas(dbPath);
+        }
     }
+
+    /// <summary>DBファイル自体が壊れていることを表すエラーか（ロックや権限など、待てば直りうるものは含めない）。</summary>
+    private static bool IsCorruption(SqliteException ex)
+    {
+        const int SqliteCorrupt = 11;
+        const int SqliteNotADatabase = 26;
+        return ex.SqliteErrorCode is SqliteCorrupt or SqliteNotADatabase;
+    }
+
+    /// <summary>壊れたDBを ParallelScope.broken.sqlite へ退避する（上書きで1世代だけ残す）。動かせなければ false。</summary>
+    private static bool TrySetAsideBrokenDatabase(string dbPath)
+    {
+        try
+        {
+            // プールに残った接続がファイルを掴んでいると動かせない
+            foreach (var connectionString in new[] { BuildConnectionString(dbPath), BuildReadOnlyConnectionString(dbPath) })
+            {
+                using var connection = new SqliteConnection(connectionString);
+                SqliteConnection.ClearPool(connection);
+            }
+
+            // WALを残すと、作り直したDBに古い変更が当てられかねないため先に消す
+            File.Delete(dbPath + "-wal");
+            File.Delete(dbPath + "-shm");
+            File.Move(dbPath, Path.ChangeExtension(dbPath, ".broken.sqlite"), overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static string BuildConnectionString(string dbPath) => $"Data Source={dbPath};";
+
+    private static string BuildReadOnlyConnectionString(string dbPath) => $"Data Source={dbPath};Mode=ReadOnly;";
 
     /// <summary>
     /// 最新のマイグレーションID。マイグレーションを追加したら更新すること
@@ -65,7 +116,7 @@ public class FileCacheRepository
         // Cache=Shared は接続間でテーブルロックを共有するため、WALの「書き込み中でも読み取り可能」
         // という利点が失われ、フルスキャンの書き込み中に一覧表示の読み取りがブロックされる。
         // 既定のプライベートキャッシュ + WAL で読み書きを並行させる。
-        var connectionString = $"Data Source={dbPath};";
+        var connectionString = BuildConnectionString(dbPath);
 
         return new DbContextOptionsBuilder<ParallelScopeDbContext>()
             .UseSqlite(connectionString, options =>
@@ -89,7 +140,7 @@ public class FileCacheRepository
 
         // journal_mode と CREATE INDEX はDBファイル側に永続化されるため起動時に1回だけ実行する。
         // 接続ごとに効くPRAGMA（synchronous等）は PerConnectionPragmaInterceptor が接続オープンの都度適用する
-        using var conn = new SqliteConnection($"Data Source={dbPath};");
+        using var conn = new SqliteConnection(BuildConnectionString(dbPath));
         conn.Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
@@ -112,7 +163,7 @@ public class FileCacheRepository
 
         try
         {
-            using var conn = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly;");
+            using var conn = new SqliteConnection(BuildReadOnlyConnectionString(dbPath));
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT MAX(MigrationId) FROM __EFMigrationsHistory;";
@@ -1086,10 +1137,12 @@ public class FileCacheRepository
     /// スキャンで実際に訪問した正規化済みフォルダパスの集合。表記は大文字小文字まで区別して照合する
     /// （表記違いで書き込まれた親パスの行は、同じフォルダの中身の重複なので残骸として消す）。
     /// </param>
+    /// <param name="unreadableParentPaths">アクセス権が無く中を確かめられなかったフォルダ。自身と配下の行は、消えたとは言えないため残す。</param>
     public int DeleteStaleEntries(
         IReadOnlyCollection<string> scannedRootPaths,
         IReadOnlyCollection<string>? configuredRootPaths,
-        IReadOnlyCollection<string> visitedParentPaths)
+        IReadOnlyCollection<string> visitedParentPaths,
+        IReadOnlyCollection<string>? unreadableParentPaths = null)
     {
         // 呼び出し側の訪問済みセットは重複訪問の防止用に大文字小文字を区別しないため、流用せず作り直す。
         // 流用すると、アドレス欄への手入力等で表記違いのまま書き込まれた親パスが「訪問済み」とみなされ、
@@ -1126,7 +1179,8 @@ public class FileCacheRepository
 
                 if (normalizedScannedRoots.Any(root => PathNormalizer.IsAncestorOrSame(root, parentPath)))
                 {
-                    return true;
+                    return unreadableParentPaths is null ||
+                           !unreadableParentPaths.Any(path => PathNormalizer.IsAncestorOrSame(path, parentPath));
                 }
 
                 // スキャンできなかったルート（切断中のドライブ等）の配下は消さず、どのルート配下でもない行のみ消す

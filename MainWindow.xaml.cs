@@ -92,6 +92,12 @@ public partial class MainWindow : Window
 
         RequestAutomaticFullScan();
         ConfigureScheduledFullScanTimer();
+
+        if (_viewModel.IsSettingsLoadFailed)
+        {
+            // 黙っていると設定が消えたように見え、入力し直した内容も保存されないまま失われる
+            MessageBox.Show(this, UiText.Get("Settings.LoadFailed"), UiText.Get("Dialog.Error"), MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     // ウィンドウクローズ時に定期スキャンタイマーを停止する

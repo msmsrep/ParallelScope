@@ -158,4 +158,20 @@ public class NavigationTests : ShellTestBase
         Assert.True(tab.TryNavigateByAddressInput());
         Assert.Equal(_alphaChild, tab.CurrentPath);
     }
+
+    // 正規化が例外を投げる入力でも、アプリを落とさず移動の失敗として扱う
+    [Fact]
+    public void AddressInput_ThatCannotBeParsedAsAPath_IsRejected()
+    {
+        var tab = StartAtRoot();
+
+        foreach (var input in new[] { "C:\\a\0b", @"C:\" + new string('a', 40_000) })
+        {
+            tab.AddressInput = input;
+            Assert.False(tab.TryNavigateByAddressInput());
+            Assert.Equal(_root, tab.CurrentPath);
+        }
+
+        Assert.False(tab.CanGoBack);
+    }
 }

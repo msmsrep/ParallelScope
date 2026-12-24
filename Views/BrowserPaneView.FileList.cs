@@ -138,12 +138,9 @@ public partial class BrowserPaneView
     // ダブルクリック時、フォルダなら中へ移動、ファイルなら関連付けアプリで開く
     private async void FileListDataGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        if (sender is not DataGrid dataGrid)
-        {
-            return;
-        }
-
-        if (dataGrid.SelectedItem is not FileItemViewModel item)
+        // このイベントは列見出し・スクロールバー・余白でも起きる。選択中の項目で判断すると、
+        // 見出しを続けて押してソートしただけでファイルが開いてしまう
+        if (GetAncestor<DataGridRow>(e.OriginalSource as DependencyObject)?.Item is not FileItemViewModel item)
         {
             return;
         }

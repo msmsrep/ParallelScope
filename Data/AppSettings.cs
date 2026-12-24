@@ -4,6 +4,16 @@ public sealed class AppSettings
 {
     public const int DefaultFullScanIntervalHours = 3;
 
+    /// <summary>
+    /// フルスキャン間隔の上限。DispatcherTimer の間隔はミリ秒で int に収まる必要があり（約24.8日）、
+    /// これを超える値を渡すと例外でアプリが落ちる。
+    /// </summary>
+    public const int MaxFullScanIntervalHours = 596;
+
+    /// <summary>使えない間隔を直す（未設定・不正値は既定値、大きすぎる値は上限）。</summary>
+    public static int NormalizeFullScanIntervalHours(int hours) =>
+        hours > 0 ? Math.Min(hours, MaxFullScanIntervalHours) : DefaultFullScanIntervalHours;
+
     public List<string> RootPaths { get; set; } = new();
     public List<string> ExcludedPaths { get; set; } = new();
     public int FullScanIntervalHours { get; set; } = DefaultFullScanIntervalHours;
