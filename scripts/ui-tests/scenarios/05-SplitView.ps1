@@ -50,6 +50,25 @@ $Scenario = @{
             Wait-UiTabCount ($count0 - 1) -Pane 0
             Wait-UiTabCount ($count1 + 1) -Pane 1
         }
+        # 枠線と Ctrl+T だけでは、キーボードフォーカスが元のペインに残っていても気付けない
+        'F6 でキーボードフォーカスも反対側の一覧へ移る' = {
+            foreach ($pane in 1, 0) {
+                Set-UiValue 'AddressTextBox' (Get-FixturePath '') -Pane $pane
+                Send-UiKeys 'enter' -Target 'AddressTextBox' -Pane $pane
+                Wait-UiFileRows @('Alpha', 'Beta', 'Gamma', 'hidden.txt', 'readme.txt') -Pane $pane
+            }
+            Invoke-UiClick 'Gamma' -Type DataItem -Pane 0
+
+            Send-UiKeys 'f6'
+            Send-UiKeys 'down'
+            Start-Sleep -Milliseconds 300
+
+            # 選択状態は winapp ui では読めないため、フォーカス中のセルが Beta の行にあるかを位置で確かめる
+            # （同じ名前のタブもあるので、行はクラス名で選ぶ）
+            $row = @((Invoke-WinappUi @('search', 'Beta', '--root', 'Pane1')).matches | Where-Object { $_.className -eq 'DataGridRow' -and $_.name -eq 'Beta' })[0]
+            $focused = (Invoke-WinappUi @('get-focused')).element
+            Assert-UiEqual "DataGridCell $($row.x),$($row.y)" "$($focused.className) $($focused.x),$($focused.y)" 'F6 の後の矢印キーが、反対側のペインの一覧に効いていません。'
+        }
         '2画面では右クリックの「このペインを閉じる」で畳み、タブは残る側へ移る' = {
             $total = @(Get-UiTabNames -Pane 0).Count + @(Get-UiTabNames -Pane 1).Count
             $rows = @(Get-UiFileRows -Pane 1)

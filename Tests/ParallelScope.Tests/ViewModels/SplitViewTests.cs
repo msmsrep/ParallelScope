@@ -48,6 +48,17 @@ public class SplitViewTests : ShellTestBase
     }
 
     [Fact]
+    public void EnableSplitView_FallsBackToTheFirstRootWhenTheCurrentFolderIsGone()
+    {
+        var removed = Directory.CreateDirectory(Path.Combine(_rootB.Path, "Removed")).FullName;
+        var viewModel = CreateViewModel();
+        Assert.True(viewModel.ActiveTab.NavigateTo(removed, true));
+        Directory.Delete(removed);
+
+        Assert.Equal(_rootA.Path, viewModel.EnableSplitView().ActiveTab.CurrentPath);
+    }
+
+    [Fact]
     public void EnableSplitView_GivesEachPaneItsOwnTree()
     {
         var viewModel = CreateViewModel();

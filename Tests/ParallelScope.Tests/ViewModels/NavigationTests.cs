@@ -158,4 +158,53 @@ public class NavigationTests : ShellTestBase
         Assert.True(tab.TryNavigateByAddressInput());
         Assert.Equal(_alphaChild, tab.CurrentPath);
     }
+
+    // 正規化が例外を投げる入力でも、アプリを落とさず移動の失敗として扱う
+    [Fact]
+    public void AddressInput_ThatCannotBeParsedAsAPath_IsRejected()
+    {
+        var tab = StartAtRoot();
+
+        foreach (var input in new[] { "C:\\a\0b", @"C:\" + new string('a', 40_000) })
+        {
+            tab.AddressInput = input;
+            Assert.False(tab.TryNavigateByAddressInput());
+            Assert.Equal(_root, tab.CurrentPath);
+        }
+
+        Assert.False(tab.CanGoBack);
+    }
+
+    // 開けない履歴で止まると、その先へ戻れなくなる
+    [Fact]
+    public void GoBack_SkipsDeletedFoldersAndKeepsTheForwardHistoryClean()
+    {
+        var tab = StartAtRoot();
+        tab.LoadFiles(_alpha);
+        tab.LoadFiles(_beta);
+        Directory.Delete(_alpha, recursive: true);
+
+        Assert.True(tab.GoBack());
+        Assert.Equal(_root, tab.CurrentPath);
+
+        Assert.True(tab.GoForward());
+        Assert.Equal(_beta, tab.CurrentPath);
+        Assert.False(tab.CanGoForward);
+    }
+
+    // A → 削除済み → A と移動していた場合、飛ばした先が現在地になる
+    [Fact]
+    public void GoBack_WithNowhereElseToGo_StaysPutWithoutDuplicatingTheCurrentFolder()
+    {
+        var tab = StartAtRoot();
+        tab.LoadFiles(_alpha);
+        tab.LoadFiles(_root);
+        Directory.Delete(_alpha, recursive: true);
+
+        Assert.False(tab.GoBack());
+
+        Assert.Equal(_root, tab.CurrentPath);
+        Assert.False(tab.CanGoBack);
+        Assert.False(tab.CanGoForward);
+    }
 }

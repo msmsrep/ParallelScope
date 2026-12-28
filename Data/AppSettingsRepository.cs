@@ -25,25 +25,30 @@ public class AppSettingsRepository
     // 大文字小文字だけは緩めて拾う
     private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
 
+    // ウイルス対策ソフトやバックアップが掴んでいるだけなら、少し待てば読める
+    private const int ReadAttemptCount = 5;
+    private static readonly TimeSpan ReadRetryDelay = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// 直近の <see cref="Load"/> で、設定ファイルがあるのに読めなかったか（ロック中・権限なし等）。
+    /// この間の <see cref="Save"/> は何もしない —— 手元にあるのは既定値なので、書くと読めなかっただけの設定を消してしまう。
+    /// </summary>
+    public bool LoadFailed { get; private set; }
+
     /// <summary>設定ファイルを読み込む。存在しない、または読み込みに失敗した場合はデフォルト設定を返す。</summary>
     public AppSettings Load()
     {
         // 書き出しは遅延させているため、読む前に保留分を反映しておく（書いた直後でも最新が読める）
         Flush();
+        LoadFailed = false;
 
         if (!File.Exists(_settingsPath))
         {
             return new AppSettings();
         }
 
-        string json;
-        try
+        if (ReadFileWithRetry() is not { } json)
         {
-            json = File.ReadAllText(_settingsPath);
-        }
-        catch
-        {
-            // アクセスできない場合はデフォルト設定で続行する（元の挙動を維持）
             return new AppSettings();
         }
 
@@ -56,6 +61,33 @@ public class AppSettingsRepository
             // 1項目でも型が合わないと丸ごとデフォルトに落ちてしまい、ルートフォルダの設定まで消えたように見える。
             // JSONとして読める限りは項目ごとに拾い直し、壊れている項目だけを捨てる
             return LoadPerProperty(json);
+        }
+    }
+
+    /// <summary>設定ファイルを読む。読めなければ少し待って繰り返し、それでも駄目なら <see cref="LoadFailed"/> を立てて null を返す。</summary>
+    private string? ReadFileWithRetry()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllText(_settingsPath);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // 存在を確かめた直後に消えた。守る中身は無いので、未作成と同じ扱いにする
+                return null;
+            }
+            catch
+            {
+                if (attempt >= ReadAttemptCount)
+                {
+                    LoadFailed = true;
+                    return null;
+                }
+            }
+
+            Thread.Sleep(ReadRetryDelay);
         }
     }
 
@@ -148,6 +180,11 @@ public class AppSettingsRepository
     /// </summary>
     public void Save(AppSettings settings)
     {
+        if (LoadFailed)
+        {
+            return;
+        }
+
         lock (PendingWritesGate)
         {
             PendingWrites[_settingsPath] = settings;

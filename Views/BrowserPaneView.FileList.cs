@@ -138,12 +138,9 @@ public partial class BrowserPaneView
     // ダブルクリック時、フォルダなら中へ移動、ファイルなら関連付けアプリで開く
     private async void FileListDataGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        if (sender is not DataGrid dataGrid)
-        {
-            return;
-        }
-
-        if (dataGrid.SelectedItem is not FileItemViewModel item)
+        // このイベントは列見出し・スクロールバー・余白でも起きる。選択中の項目で判断すると、
+        // 見出しを続けて押してソートしただけでファイルが開いてしまう
+        if (GetAncestor<DataGridRow>(e.OriginalSource as DependencyObject)?.Item is not FileItemViewModel item)
         {
             return;
         }
@@ -187,6 +184,26 @@ public partial class BrowserPaneView
     private static Task<T> RunBlockingAsync<T>(Func<T> work)
     {
         return Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// ファイル一覧へキーボードフォーカスを移す（操作対象のペインを切り替えたとき）。
+    /// ペイン自体（UserControl）はフォーカスを受け取れず、Focus() を呼んでも元のペインに残る。
+    /// </summary>
+    internal void FocusFileList()
+    {
+        // DataGrid自体にフォーカスがあるだけでは矢印キーが効かないため、選択中（無ければ先頭）の行のセルへ移す。
+        // 画面外の行にはコンテナが無いので、そのときはスクロール位置を動かさず一覧自体へ移す
+        var item = FileListDataGrid.SelectedItem ?? FileListDataGrid.Items.Cast<object>().FirstOrDefault();
+        if (item is not null
+            && FileListDataGrid.ItemContainerGenerator.ContainerFromItem(item) is DataGridRow row
+            && GetAncestor<DataGridCell>(FileListDataGrid.Columns[0].GetCellContent(row)) is { } cell
+            && cell.Focus())
+        {
+            return;
+        }
+
+        FileListDataGrid.Focus();
     }
 
     // 中クリックされたフォルダ行を新しいタブで開く

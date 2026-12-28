@@ -144,7 +144,7 @@ public partial class SettingsWindow : Window
 
         _rootPaths = new ObservableCollection<string>(currentRootPaths);
         _excludedPaths = new ObservableCollection<string>(currentExcludedPaths);
-        _fullScanIntervalHours = NormalizeFullScanIntervalHours(currentFullScanIntervalHours);
+        _fullScanIntervalHours = Data.AppSettings.NormalizeFullScanIntervalHours(currentFullScanIntervalHours);
         RootPathsListBox.ItemsSource = _rootPaths;
         ExcludedPathsListBox.ItemsSource = _excludedPaths;
         FullScanIntervalHoursTextBox.Text = _fullScanIntervalHours.ToString();
@@ -707,7 +707,7 @@ public partial class SettingsWindow : Window
         Close();
     }
 
-    // 保存可能な入力内容か検証する（ルートフォルダが1つ以上、間隔が正の整数）
+    // 保存可能な入力内容か検証する（ルートフォルダが1つ以上、間隔が正の整数で上限以下）
     private bool CanSave()
     {
         if (_rootPaths.Count == 0)
@@ -716,19 +716,15 @@ public partial class SettingsWindow : Window
             return false;
         }
 
-        if (!int.TryParse(FullScanIntervalHoursTextBox.Text?.Trim(), out var parsedHours) || parsedHours <= 0)
+        if (!int.TryParse(FullScanIntervalHoursTextBox.Text?.Trim(), out var parsedHours) ||
+            parsedHours <= 0 ||
+            parsedHours > Data.AppSettings.MaxFullScanIntervalHours)
         {
-            MessageBox.Show(UiText.Get("Settings.InvalidInterval"), UiText.Get("Settings.SaveErrorCaption"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(UiText.Format("Settings.InvalidInterval", Data.AppSettings.MaxFullScanIntervalHours), UiText.Get("Settings.SaveErrorCaption"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
 
         _fullScanIntervalHours = parsedHours;
         return true;
-    }
-
-    // 未設定/不正値の場合はデフォルトのフルスキャン間隔にフォールバックする
-    private static int NormalizeFullScanIntervalHours(int hours)
-    {
-        return hours > 0 ? hours : Data.AppSettings.DefaultFullScanIntervalHours;
     }
 }

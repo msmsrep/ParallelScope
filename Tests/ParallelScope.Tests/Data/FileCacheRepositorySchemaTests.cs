@@ -93,4 +93,35 @@ public class FileCacheRepositorySchemaTests : IDisposable
         cmd.Parameters.AddWithValue("$name", indexName);
         return (long)cmd.ExecuteScalar()! == 1;
     }
+
+    // キャッシュは作り直せるので、壊れていても起動できなければならない
+    [Fact]
+    public void Constructor_OnAFileThatIsNotADatabase_StartsOverAndKeepsACopy()
+    {
+        File.WriteAllText(DbPath, new string('x', 8192));
+
+        AssertUsable(new FileCacheRepository(_temp.Path));
+
+        Assert.StartsWith("xxxx", File.ReadAllText(_temp.Combine("ParallelScope.broken.sqlite")));
+    }
+
+    [Fact]
+    public void Constructor_OnADatabaseWithBrokenPages_StartsOver()
+    {
+        AssertUsable(new FileCacheRepository(_temp.Path));
+        SqliteConnection.ClearAllPools();
+
+        // 先頭のヘッダーだけ残して、以降のページを壊す
+        var bytes = File.ReadAllBytes(DbPath);
+        Array.Fill(bytes, (byte)0xFF, 100, bytes.Length - 100);
+        File.WriteAllBytes(DbPath, bytes);
+
+        AssertUsable(new FileCacheRepository(_temp.Path));
+    }
+
+    private static void AssertUsable(FileCacheRepository repository)
+    {
+        repository.ReplaceEntriesByParentPath(@"C:\Root", new[] { FileWithCreationTime(@"C:\Root", "a.txt") });
+        Assert.Equal("a.txt", repository.GetEntriesByParentPath(@"C:\Root").Single().Name);
+    }
 }

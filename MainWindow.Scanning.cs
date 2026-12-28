@@ -95,6 +95,12 @@ public partial class MainWindow : IBrowserPaneHost
             return;
         }
 
+        // 設定を読めていない間はルートが空に見えており、走らせると全ルートのキャッシュが残骸として消える
+        if (_viewModel.IsSettingsLoadFailed)
+        {
+            return;
+        }
+
         _fullScanCoalescer.Request(new FullScanRequest(ShowCompletionMessage: false));
     }
 

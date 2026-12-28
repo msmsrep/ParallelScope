@@ -180,7 +180,12 @@ public partial class MainWindowViewModel
         }
 
         var pane = CreatePane();
-        pane.ActiveTab.NavigateTo(ActiveTab.CurrentPath, false, isKnownPath: true);
+        if (!pane.ActiveTab.NavigateTo(ActiveTab.CurrentPath, false, isKnownPath: true) && FirstRootPath is { } firstRoot)
+        {
+            // いまのフォルダが消えていても、2つ目のペインを空のままにしない
+            pane.ActiveTab.NavigateTo(firstRoot, false);
+        }
+
         pane.InitializeTreeVisible(false);
         Panes.Add(pane);
 

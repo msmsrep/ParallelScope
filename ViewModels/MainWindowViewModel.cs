@@ -48,6 +48,9 @@ public partial class MainWindowViewModel : ObservableObject
     // ツリーのノード（ObservableCollection）はUIスレッド専用のため、コアレサーのハンドラから直接触らない
     private IReadOnlyList<string> _rootPathsSnapshot = Array.Empty<string>();
 
+    /// <summary>開こうとしたフォルダが無くなっていたときに寄せる先（ルート未登録なら null）。</summary>
+    internal string? FirstRootPath => _rootPathsSnapshot.FirstOrDefault();
+
     /// <summary>
     /// 横断列挙（All Files・横断検索）の起点となるパス群を返す。
     /// 仮想ノード（Folders / Favorites / Frequently Used）なら対応するフォルダ群、実パスならそのパス自身。

@@ -293,6 +293,6 @@ public partial class MainWindow
         _viewModel.SetActivePane(paneViewModel);
 
         var paneView = _panes.FirstOrDefault(pane => ReferenceEquals(pane.ViewModel, paneViewModel));
-        paneView?.Focus();
+        paneView?.FocusFileList();
     }
 }

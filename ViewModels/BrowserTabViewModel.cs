@@ -345,11 +345,14 @@ public partial class BrowserTabViewModel : ObservableObject
             index);
     }
 
-    /// <summary>閉じたタブの状態（パス・モード・履歴）を復元する。</summary>
-    internal void RestoreClosedState(ClosedTabState state)
+    /// <summary>閉じたタブの状態（パス・モード・履歴）を復元する。フォルダが無くなっていて開けなければ false を返す。</summary>
+    internal bool RestoreClosedState(ClosedTabState state)
     {
         InitializeFlatFileViewEnabled(state.IsFlatFileViewEnabled);
-        NavigateTo(state.Path, false, isKnownPath: true);
+        if (!NavigateTo(state.Path, false, isKnownPath: true))
+        {
+            return false;
+        }
 
         // Stack は先頭が新しい順で控えているため、逆順に積み直して元の並びに戻す
         _backHistory.Clear();
@@ -365,6 +368,7 @@ public partial class BrowserTabViewModel : ObservableObject
         }
 
         NotifyNavigationStateChanged();
+        return true;
     }
 
     /// <summary>表示できるルートが1つも無くなった場合に、現在地と一覧を空にする。</summary>

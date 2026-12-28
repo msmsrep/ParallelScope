@@ -131,4 +131,39 @@ public class FileListCsvExporterTests
         Assert.Throws<OperationCanceledException>(() =>
             FileListCsvExporter.Export(csvPath, items, new[] { FileListColumns.Size }, sizeInBytes: false, cts.Token));
     }
+
+    [Fact]
+    public void Export_LeavesTheExistingFileUntouchedWhenItFails()
+    {
+        using var temp = new TempDirectory();
+        var csvPath = temp.Combine("list.csv");
+        File.WriteAllText(csvPath, "before");
+        var items = new[] { CreateFileItem(@"C:\Root\a.txt", 1, new DateTime(2026, 1, 1)) };
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() =>
+            FileListCsvExporter.Export(csvPath, items, Array.Empty<string>(), sizeInBytes: false, cts.Token));
+
+        Assert.Equal("before", File.ReadAllText(csvPath));
+        // 書きかけの一時ファイルも残さない
+        Assert.Equal(new[] { csvPath }, Directory.GetFiles(temp.Path));
+    }
+
+    [Theory]
+    [InlineData("=1+1.txt", "'=1+1.txt")]
+    [InlineData("+a.txt", "'+a.txt")]
+    [InlineData("-a.txt", "'-a.txt")]
+    [InlineData("@a.txt", "'@a.txt")]
+    [InlineData("a=b.txt", "a=b.txt")]
+    public void Export_KeepsNamesFromBeingReadAsFormulas(string name, string expected)
+    {
+        using var temp = new TempDirectory();
+        var csvPath = temp.Combine("list.csv");
+        var items = new[] { CreateFileItem(@"C:\Root\" + name, 1, new DateTime(2026, 1, 1)) };
+
+        FileListCsvExporter.Export(csvPath, items, Array.Empty<string>(), sizeInBytes: false);
+
+        Assert.Equal(expected, File.ReadAllLines(csvPath)[1]);
+    }
 }

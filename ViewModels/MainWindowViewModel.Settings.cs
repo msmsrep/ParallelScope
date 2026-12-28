@@ -10,7 +10,7 @@ public partial class MainWindowViewModel
     /// <summary>起動時に読み込んだ保存済み設定を反映し、ルートフォルダ一覧を構築する。</summary>
     private void InitializeRootFolders(AppSettings settings)
     {
-        _fullScanIntervalHours = NormalizeFullScanIntervalHours(settings.FullScanIntervalHours);
+        _fullScanIntervalHours = AppSettings.NormalizeFullScanIntervalHours(settings.FullScanIntervalHours);
         SetExcludedPaths(settings.ExcludedPaths);
         // プロパティセッター経由だとCurrentPath未設定の状態でリクエストが走ってしまうため、副作用の無い初期化用APIで読み込む
         ActiveTab.InitializeFlatFileViewEnabled(settings.IsFlatFileViewEnabled);
@@ -247,7 +247,7 @@ public partial class MainWindowViewModel
         var hiddenItemVisibilityChanged = _showHiddenItems != showHiddenItems || _showSystemItems != showSystemItems;
         _showHiddenItems = showHiddenItems;
         _showSystemItems = showSystemItems;
-        _fullScanIntervalHours = NormalizeFullScanIntervalHours(fullScanIntervalHours);
+        _fullScanIntervalHours = AppSettings.NormalizeFullScanIntervalHours(fullScanIntervalHours);
         SetExcludedPaths(excludedPaths);
         _visibleColumns = NormalizeVisibleColumns(visibleColumns?.ToList());
         _columnOrder = NormalizeColumnOrder(columnOrder?.ToList());
@@ -297,6 +297,7 @@ public partial class MainWindowViewModel
             normalizedRootPaths = GetFallbackDriveRoots().ToList();
         }
 
+        var previousRootPaths = _rootPathsSnapshot;
         _rootPaths = normalizedRootPaths;
         // 除外設定に該当するルートはツリーにも横断列挙にも出さない（設定自体は消さずに残す）
         _rootPathsSnapshot = normalizedRootPaths.Where(path => !IsExcludedPath(path)).ToList();
@@ -332,8 +333,11 @@ public partial class MainWindowViewModel
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(tab.CurrentPath)
-                || !_rootPathsSnapshot.Any(rootPath => PathNormalizer.IsAncestorOrSame(rootPath, tab.CurrentPath)))
+            // 寄せ直すのは、この変更でルートの配下から外れたタブだけ。アドレス欄からはルート外も開けるため、
+            // 「いまルート外か」だけで判断すると、列の設定などを保存しただけで開いていた場所から移されてしまう
+            var leftRoots = IsUnderAnyRoot(previousRootPaths, tab.CurrentPath)
+                && !IsUnderAnyRoot(_rootPathsSnapshot, tab.CurrentPath);
+            if (string.IsNullOrWhiteSpace(tab.CurrentPath) || leftRoots)
             {
                 if (_defersInitialNavigation)
                 {
@@ -347,12 +351,18 @@ public partial class MainWindowViewModel
         }
     }
 
+    private static bool IsUnderAnyRoot(IEnumerable<string> rootPaths, string path)
+        => rootPaths.Any(rootPath => PathNormalizer.IsAncestorOrSame(rootPath, path));
+
     /// <summary>現在の設定一式（ルートパス・除外パス・フルスキャン間隔・フラット表示モード・配色テーマ・お気に入り・アクセス実績）をsettings.jsonへ保存する。</summary>
     /// <summary>
     /// 遅延させている設定の書き出しを、待たずにファイルへ反映する（アプリの終了時に呼ぶ）。
     /// 通常の読み出しはリポジトリ側が読む前に反映するため、ここを呼ぶ必要はない。
     /// </summary>
     public void FlushPendingSettings() => _appSettingsRepository.Flush();
+
+    /// <summary>設定ファイルを読めずに既定値で起動しているか（<see cref="AppSettingsRepository.LoadFailed"/>）。</summary>
+    public bool IsSettingsLoadFailed => _appSettingsRepository.LoadFailed;
 
     private void SaveSettings()
     {
@@ -571,11 +581,6 @@ public partial class MainWindowViewModel
                 yield return normalized;
             }
         }
-    }
-
-    private static int NormalizeFullScanIntervalHours(int hours)
-    {
-        return hours > 0 ? hours : AppSettings.DefaultFullScanIntervalHours;
     }
 
     /// <summary>指定パスが除外設定に該当するか（自身または祖先が除外パスに含まれるか）を判定する。</summary>

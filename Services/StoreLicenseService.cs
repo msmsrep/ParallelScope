@@ -76,9 +76,21 @@ public sealed class StoreLicenseService
 #endif
         // 起動直後に裏で始めた問い合わせがあれば、その結果を受け取る（1回だけ）
         var prefetched = Interlocked.Exchange(ref _prefetchedLicense, null);
-        var result = await (prefetched ?? QueryStoreLicenseAsync(_context));
+        ApplyQueryResult(await (prefetched ?? QueryStoreLicenseAsync(_context)));
+    }
 
-        _context = result.Context;
+    /// <summary>
+    /// 問い合わせの結果を反映する。確かめられなかった場合（Store側の一時的なエラー）は、いまの状態
+    /// （前回の起動で確定した仮の値）を保つ —— 未購入と見なすと、購読中でもPlus機能が使えなくなるため。
+    /// </summary>
+    internal void ApplyQueryResult(LicenseQueryResult result)
+    {
+        _context = result.Context ?? _context;
+        if (!result.IsConfirmed)
+        {
+            return;
+        }
+
         IsSubscriptionActive = result.IsSubscriptionActive;
         IsLifetimeOwned = result.IsLifetimeOwned;
         IsPlusActive = IsSubscriptionActive || IsLifetimeOwned;
@@ -108,6 +120,12 @@ public sealed class StoreLicenseService
 
     private static async Task<LicenseQueryResult> QueryStoreLicenseAsync(StoreContext? context)
     {
+        // package identityが無い（非パッケージ実行）ならStoreから買えないため、未購入で確定する
+        if (!HasPackageIdentity())
+        {
+            return new LicenseQueryResult(null, IsConfirmed: true, false, false);
+        }
+
         try
         {
             context ??= StoreContext.GetDefault();
@@ -116,17 +134,35 @@ public sealed class StoreLicenseService
             // サブスクリプションの期限切れ・解約済みはIsActiveがfalseになる（買い切りは返金時のみfalse）
             return new LicenseQueryResult(
                 context,
+                IsConfirmed: true,
                 HasActiveLicense(license, PlusSubscriptionAddOnStoreId),
                 HasActiveLicense(license, PlusLifetimeAddOnStoreId));
         }
         catch
         {
-            // package identityが無い（非パッケージ実行）等。未購入扱いで続行する
-            return new LicenseQueryResult(null, false, false);
+            return new LicenseQueryResult(context, IsConfirmed: false, false, false);
         }
     }
 
-    private readonly record struct LicenseQueryResult(StoreContext? Context, bool IsSubscriptionActive, bool IsLifetimeOwned);
+    private static bool HasPackageIdentity()
+    {
+        try
+        {
+            return Windows.ApplicationModel.Package.Current is not null;
+        }
+        catch
+        {
+            // 非パッケージ実行ではプロパティの取得自体が例外になる
+            return false;
+        }
+    }
+
+    /// <param name="IsConfirmed">購入状態を確かめられたか。falseなら残りの値に意味は無い。</param>
+    internal readonly record struct LicenseQueryResult(
+        StoreContext? Context,
+        bool IsConfirmed,
+        bool IsSubscriptionActive,
+        bool IsLifetimeOwned);
 
     private static bool HasActiveLicense(StoreAppLicense license, string addOnStoreId)
         => license.AddOnLicenses.Values

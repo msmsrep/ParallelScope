@@ -1,4 +1,5 @@
-﻿using ParallelScope.Utilities;
+﻿using System.Diagnostics;
+using ParallelScope.Utilities;
 
 namespace ParallelScope.Tests.Utilities;
 
@@ -113,5 +114,65 @@ public class SingleFlightCoalescerTests
         await completed.Task.WaitAsync(Timeout);
 
         Assert.Equal(1, maxConcurrency);
+    }
+
+    [Fact]
+    public async Task Request_WaitingWhileTheHandlerThrows_IsStillProcessed()
+    {
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondHandled = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var coalescer = new SingleFlightCoalescer<int>(async request =>
+        {
+            if (request == 1)
+            {
+                firstStarted.SetResult();
+                await failFirst.Task;
+                throw new InvalidOperationException("handler failed");
+            }
+
+            secondHandled.TrySetResult(request);
+        });
+
+        coalescer.Request(1);
+        await firstStarted.Task.WaitAsync(Timeout);
+        coalescer.Request(2);
+        failFirst.SetResult();
+
+        Assert.Equal(2, await secondHandled.Task.WaitAsync(Timeout));
+        Assert.True(SpinWait.SpinUntil(() => !coalescer.IsBusy, Timeout));
+    }
+
+    // 実行が終わる瞬間に次の要求が入っても重ならないこと。すき間が狭いため、複数スレッドから投げ続けて確かめる
+    [Fact]
+    public void Request_FromManyThreads_NeverRunsHandlersConcurrently()
+    {
+        var running = 0;
+        var overlapCount = 0;
+        var coalescer = new SingleFlightCoalescer<int>(async _ =>
+        {
+            if (Interlocked.Increment(ref running) != 1)
+            {
+                Interlocked.Increment(ref overlapCount);
+            }
+
+            await Task.Yield();
+            Interlocked.Decrement(ref running);
+        });
+
+        var stopwatch = Stopwatch.StartNew();
+        var threads = Enumerable.Range(0, 3).Select(_ => new Thread(() =>
+        {
+            while (stopwatch.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                coalescer.Request(0);
+            }
+        })).ToList();
+        threads.ForEach(x => x.Start());
+        threads.ForEach(x => x.Join());
+
+        Assert.True(SpinWait.SpinUntil(() => !coalescer.IsBusy, Timeout));
+        Assert.Equal(0, overlapCount);
     }
 }
