@@ -49,7 +49,7 @@ public class FileCacheRepositorySchemaTests : IDisposable
 
         Assert.Equal(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             repository.GetEntriesByParentPath(@"C:\Root").Single().CreationTimeUtc);
-        Assert.True(IndexExists("IX_FileSystemEntries_IsFolder_FullPath"));
+        Assert.True(IndexExists(FileCacheRepository.PathIndexName));
     }
 
     [Fact]
@@ -81,7 +81,81 @@ public class FileCacheRepositorySchemaTests : IDisposable
         var second = new FileCacheRepository(_temp.Path);
 
         Assert.Equal("a.txt", second.GetEntriesByParentPath(@"C:\Root").Single().Name);
-        Assert.True(IndexExists("IX_FileSystemEntries_IsFolder_FullPath"));
+        Assert.True(IndexExists(FileCacheRepository.PathIndexName));
+    }
+
+    // 大きなDBでは索引の作成に時間がかかるため、起動時には手を付けない
+    [Fact]
+    public void Constructor_OnDatabaseWithLegacyIndex_LeavesItForLater()
+    {
+        CreateDatabaseWithLegacyIndex();
+
+        _ = new FileCacheRepository(_temp.Path);
+
+        Assert.True(IndexExists(FileCacheRepository.LegacyPathIndexName));
+        Assert.False(IndexExists(FileCacheRepository.PathIndexName));
+    }
+
+    [Fact]
+    public void UpgradePathIndex_ReplacesLegacyIndexAndKeepsTotals()
+    {
+        CreateDatabaseWithLegacyIndex();
+        var repository = new FileCacheRepository(_temp.Path);
+        var folders = new[] { @"C:\Root\Sub" };
+        Assert.Equal(300, repository.GetCachedTotalSizesUnderPaths(new[] { @"C:\Root" })[@"C:\Root"]);
+
+        Assert.True(repository.UpgradePathIndex());
+
+        Assert.False(IndexExists(FileCacheRepository.LegacyPathIndexName));
+        Assert.True(IndexExists(FileCacheRepository.PathIndexName));
+        Assert.Equal(300, repository.GetCachedTotalSizesUnderPaths(new[] { @"C:\Root" })[@"C:\Root"]);
+        Assert.Equal(200, repository.GetCachedFolderTotalSizes(@"C:\Root", folders)[@"C:\Root\Sub"]);
+        Assert.False(repository.UpgradePathIndex());
+    }
+
+    [Fact]
+    public void SizeQueries_ReadOnlyTheIndex()
+    {
+        _ = new FileCacheRepository(_temp.Path);
+        const string pathFilter = "FullPath >= @lowerBound AND FullPath < @upperBound";
+
+        AssertCovered(FileCacheRepository.BuildTotalSizeSql(pathFilter));
+        AssertCovered(FileCacheRepository.BuildFolderTotalSizesSql(pathFilter));
+    }
+
+    private void AssertCovered(string sql)
+    {
+        using var conn = new SqliteConnection($"Data Source={DbPath};");
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "EXPLAIN QUERY PLAN " + sql;
+        foreach (var name in new[] { "@lowerBound", "@upperBound", "@prefix", "@sep" }.Where(sql.Contains))
+        {
+            cmd.Parameters.AddWithValue(name, "x");
+        }
+
+        using var reader = cmd.ExecuteReader();
+        Assert.True(reader.Read());
+        Assert.Contains($"USING COVERING INDEX {FileCacheRepository.PathIndexName}", reader.GetString(3));
+    }
+
+    /// <summary>SizeBytes を持たない索引だった頃のDBを作る（直下に100バイト、Sub に200バイト）。</summary>
+    private void CreateDatabaseWithLegacyIndex()
+    {
+        var repository = new FileCacheRepository(_temp.Path);
+        repository.ReplaceEntriesByParentPath(@"C:\Root", new[] { CacheEntries.File(@"C:\Root", "a.txt", 100), CacheEntries.Folder(@"C:\Root", "Sub") });
+        repository.ReplaceEntriesByParentPath(@"C:\Root\Sub", new[] { CacheEntries.File(@"C:\Root\Sub", "b.txt", 200) });
+
+        using (var conn = new SqliteConnection($"Data Source={DbPath};"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"DROP INDEX {FileCacheRepository.PathIndexName};" +
+                $"CREATE INDEX {FileCacheRepository.LegacyPathIndexName} ON FileSystemEntries(IsFolder, FullPath);";
+            cmd.ExecuteNonQuery();
+        }
+
+        SqliteConnection.ClearAllPools();
     }
 
     private bool IndexExists(string indexName)

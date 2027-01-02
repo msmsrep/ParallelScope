@@ -53,7 +53,7 @@ Visual Studio の場合は、`ParallelScope.Tests.csproj` を開けばテスト�
 | `DirectoryAvailabilityCheckerTests` | `DirectoryAvailabilityChecker` | 見えるボリュームでの存在確認と表記の整え、切断中のボリュームのフォルダをキャッシュで開くこと、切断中と分かっているボリュームには問い合わせないこと、キャッシュに無いパスは開かないこと（2秒の時間切れの側は対象外） |
 | **Data/** | | |
 | `FileCacheRepositoryTests` | `FileCacheRepository` | 一覧の並び順（フォルダ先・名前昇順）、全列のラウンドトリップ、差分書き込みの戻り値、配下ファイルの再帰列挙、検索のLIKEエスケープと正規表現、検索の打ち切り、子フォルダ合計サイズ、直下の子フォルダの取得、索引の大きさの見積もり、`DeleteStaleEntries` の各分岐、キャッシュ内と表記の違うルートでの絞り込み |
-| `FileCacheRepositorySchemaTests` | マイグレーション | `LatestMigrationId` が最後のマイグレーションと一致すること（更新し忘れの検出）、新規・古いDB・最新のDB・壊れたDB（退避して作り直す）それぞれでの起動 |
+| `FileCacheRepositorySchemaTests` | マイグレーション | `LatestMigrationId` が最後のマイグレーションと一致すること（更新し忘れの検出）、新規・古いDB・最新のDB・壊れたDB（退避して作り直す）それぞれでの起動、配下の絞り込みに使う索引の差し替えと、容量集計が索引だけで完結すること |
 | `SqliteDateTimeParseTests` | `FileCacheRepository.ReadDateTime` | 日時列の手書きの解析が `GetDateTime` と同じ値・同じ `Kind` を返すこと、想定外の書式を受け付けず既定の解析へ回すこと |
 | `FileNameIndexTests` | `FileNameIndex` | 索引での検索がキャッシュDBへの検索と同じ内容・同じ並びになること（部分一致・正規表現・範囲の絞り込み）、組み立て後に変わったフォルダの引き直し、上限超過での破棄、重い正規表現の打ち切り、見積もりより長い名前（サロゲートペア）でも取りこぼさないこと |
 | `AppSettingsRepositoryTests` | `AppSettingsRepository` | 全設定のラウンドトリップ、ファイル未作成・破損JSON（退避も）・旧形式（プロパティ欠落・型違い）でのフォールバック、遅延書き出し（保存直後でも別インスタンスから読めること、`Flush` でファイルへ書き切ること、保存が無ければファイルを作らないこと）、読めなかった設定ファイルを上書きしないこと、フルスキャン間隔の範囲 |

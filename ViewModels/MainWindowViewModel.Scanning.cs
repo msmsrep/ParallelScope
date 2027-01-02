@@ -144,6 +144,7 @@ public partial class MainWindowViewModel
             try
             {
                 _fileCacheRepository.DeleteStaleEntries(completedRootPaths, allConfiguredRootPaths, visitedDirectories, accessDeniedPaths);
+                UpgradePathIndexAfterScan();
                 _fileCacheRepository.TruncateWal();
                 // スキャン中に増えたプール接続が抱えるページキャッシュ等のネイティブメモリを解放する
                 _fileCacheRepository.ReleasePooledConnections();
@@ -155,6 +156,19 @@ public partial class MainWindowViewModel
         }
 
         return updatedFolderCount;
+    }
+
+    // 索引の作成はWALを数百MB膨らませるため、切り詰めの前に済ませる
+    private void UpgradePathIndexAfterScan()
+    {
+        try
+        {
+            _fileCacheRepository.UpgradePathIndex();
+        }
+        catch
+        {
+            // 空き容量不足など。以前の索引のままでも動くので、後続の切り詰めは続け、次の完走時にやり直す
+        }
     }
 
     /// <summary>

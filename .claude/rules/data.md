@@ -23,6 +23,13 @@ DBファイルが壊れていた場合（SQLiteのエラー11・26）は `Parall
 永続化したい状態を増やす場合は `AppSettings` にプロパティを足した上で、`MainWindowViewModel.Settings.cs` の `SaveSettings()` ヘルパー（現在の全設定値から `AppSettings` を組み立てて保存する一箇所）に反映し、変更のたびに呼び出すようにしてください（タブ側で変わる設定は `IBrowserTabHost` 経由でシェルに知らせて保存します。`IsFlatFileViewEnabled` セッター → `OnFlatFileViewEnabledChanged()` がその実装例です）。**「あるフォルダ配下か」の絞り込みに `FullPath LIKE 'プレフィックス%'` を使わないでください** —— SQLiteのLIKEは既定でASCIIの大文字小文字を区別しない照合になるためBINARY照合のインデックスを使えず、配下の件数に関わらずファイル行全件（百万件規模で数百ms）のスキャンになります。
 代わりに `FileCacheRepository.BuildPathPrefixFilter` が返す条件を使ってください（区切り文字とその次の文字でレンジ検索し、その表記でキャッシュに1件も無いときだけ従来のLIKEへ戻します。手入力等でキャッシュ内の表記と大文字小文字が食い違う場合の保険）。
 
+## 配下の絞り込みに使う索引
+
+`(IsFolder, FullPath, SizeBytes)` の索引（`FileCacheRepository.PathIndexName`）はマイグレーションではなく生SQLで作ります。
+末尾の `SizeBytes` は容量の集計（`BuildTotalSizeSql` / `BuildFolderTotalSizesSql`）を索引だけで完結させるためのものです。集計のクエリに索引に無い列を足すと、全件分の本体の読み取りが戻ります（単体テストで検出します）。
+**列を変えるときは索引の名前も変えてください** —— `CREATE INDEX IF NOT EXISTS` は同じ名前があると何もしません。
+百万件規模では作成に10秒単位かかるため、以前の索引（`LegacyPathIndexName`）があるDBでは起動時に作らず、フルスキャン完走後の `UpgradePathIndex` で差し替えます（作成中は他の書き込みが待たされるため、スキャンの書き込みが終わってから行う）。
+
 ## マイグレーション
 
 コマンドはルートの CLAUDE.md を参照。

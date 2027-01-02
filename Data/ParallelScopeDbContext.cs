@@ -31,7 +31,7 @@ public class ParallelScopeDbContext : DbContext
             entity.HasIndex(x => x.FullPath).IsUnique();
             // かつて存在した (ParentPath,Name)・Name・(IsFolder,Name) は、どのクエリの
             // 実行計画にも使われずパス文字列の重複保存でDBを肥大化させていたため削除した。
-            // All Files・検索用の (IsFolder, FullPath) は FileCacheRepository の
+            // All Files・容量集計用の (IsFolder, FullPath, SizeBytes) は FileCacheRepository の
             // PRAGMA 適用時に生SQLで作成している
         });
     }

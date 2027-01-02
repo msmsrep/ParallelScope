@@ -39,6 +39,7 @@ public class FileCacheRepository
     }
 
     private readonly DbContextOptions<ParallelScopeDbContext> _dbOptions;
+    private readonly string _connectionString;
 
     /// <param name="databaseDirectory">
     /// DBファイルを置くフォルダ。null（通常の起動時）ならアプリデータフォルダを使う。
@@ -49,6 +50,7 @@ public class FileCacheRepository
         var appDataDir = databaseDirectory ?? AppDataPathProvider.GetOrCreateAppDataDirectory();
         var dbPath = Path.Combine(appDataDir, "ParallelScope.sqlite");
 
+        _connectionString = BuildConnectionString(dbPath);
         _dbOptions = BuildDbOptions(dbPath);
 
         try
@@ -110,6 +112,18 @@ public class FileCacheRepository
     /// </summary>
     internal const string LatestMigrationId = "20260717125758_AddCreationTimeAndAttributes";
 
+    /// <summary>
+    /// 配下の絞り込み（All Files・容量集計）に使う索引。SizeBytes は絞り込みには要らないが、
+    /// 無いと容量の集計で1件ずつ本体を読みに行くことになるため、末尾に持たせて索引だけで完結させる。
+    /// </summary>
+    internal const string PathIndexName = "IX_FileSystemEntries_IsFolder_FullPath_SizeBytes";
+
+    /// <summary>SizeBytes を持たない以前の索引。残っていれば <see cref="UpgradePathIndex"/> が差し替える。</summary>
+    internal const string LegacyPathIndexName = "IX_FileSystemEntries_IsFolder_FullPath";
+
+    private const string CreatePathIndexSql =
+        $"CREATE INDEX IF NOT EXISTS {PathIndexName} ON FileSystemEntries(IsFolder, FullPath, SizeBytes);";
+
     /// <summary>DbContext のオプション（SQLite接続文字列・クエリ分割設定）を構築する。</summary>
     private static DbContextOptions<ParallelScopeDbContext> BuildDbOptions(string dbPath)
     {
@@ -143,14 +157,56 @@ public class FileCacheRepository
         using var conn = new SqliteConnection(BuildConnectionString(dbPath));
         conn.Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = @"
-            PRAGMA journal_mode = WAL;
-
-            -- All Files（配下再帰取得）の絞り込みを高速化
-            CREATE INDEX IF NOT EXISTS IX_FileSystemEntries_IsFolder_FullPath
-            ON FileSystemEntries(IsFolder, FullPath);
-        ";
+        cmd.CommandText = "PRAGMA journal_mode = WAL;";
         cmd.ExecuteNonQuery();
+
+        // 百万件規模では索引の作成に10秒単位かかり、ウィンドウの表示がそのぶん止まる。
+        // 以前の索引があれば当面はそれで足りるので、差し替えはフルスキャン後の UpgradePathIndex に任せる
+        if (!LegacyPathIndexExists(conn))
+        {
+            cmd.CommandText = CreatePathIndexSql;
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    private static bool LegacyPathIndexExists(SqliteConnection conn)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = @name";
+        AddParameter(cmd, "@name", LegacyPathIndexName);
+        return cmd.ExecuteScalar() is not null;
+    }
+
+    /// <summary>
+    /// 以前の索引が残っていれば、SizeBytes を持つ索引へ差し替える（差し替えたら true）。
+    /// 作成中は他の書き込みを待たせるため、書き込みの途切れるフルスキャン完走後に呼ぶ。
+    /// 途中で失敗・終了しても以前の索引が残り、次に呼ばれたときにやり直せる。
+    /// </summary>
+    public bool UpgradePathIndex()
+    {
+        // temp_store は接続に残り続けるため、プールへ戻らない専用の接続を使う
+        using var conn = new SqliteConnection(_connectionString + "Pooling=False;");
+        conn.Open();
+
+        if (!LegacyPathIndexExists(conn))
+        {
+            return false;
+        }
+
+        using (var pragma = conn.CreateCommand())
+        {
+            // 普段の MEMORY のままだと、全件分の並べ替えがメモリに載る
+            pragma.CommandText = "PRAGMA temp_store = FILE; PRAGMA cache_size = -16000; PRAGMA synchronous = NORMAL;";
+            pragma.ExecuteNonQuery();
+        }
+
+        using var transaction = conn.BeginTransaction();
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = $"{CreatePathIndexSql} DROP INDEX {LegacyPathIndexName};";
+        cmd.ExecuteNonQuery();
+        transaction.Commit();
+        return true;
     }
 
     /// <summary>適用済みの最新マイグレーションが <see cref="LatestMigrationId"/> と一致するか（DBファイルが無い・読めない場合はfalse）。</summary>
@@ -450,11 +506,7 @@ public class FileCacheRepository
             var prefixFilter = BuildPathPrefixFilter(conn, normalizedRootPath);
 
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"
-                SELECT COALESCE(SUM(SizeBytes), 0)
-                FROM FileSystemEntries
-                WHERE IsFolder = 0
-                  AND " + prefixFilter.WhereClause;
+            cmd.CommandText = BuildTotalSizeSql(prefixFilter.WhereClause);
             prefixFilter.AddParametersTo(cmd);
 
             var total = Convert.ToInt64(cmd.ExecuteScalar());
@@ -467,6 +519,22 @@ public class FileCacheRepository
         conn.Close();
         return result;
     }
+
+    // 以下2つの集計は PathIndexName の索引だけで完結させている。索引に無い列を足すと、全件分の本体の読み取りが戻る
+    internal static string BuildTotalSizeSql(string pathFilter) => @"
+        SELECT COALESCE(SUM(SizeBytes), 0)
+        FROM FileSystemEntries
+        WHERE IsFolder = 0
+          AND " + pathFilter;
+
+    internal static string BuildFolderTotalSizesSql(string pathFilter) => @"
+        SELECT substr(FullPath, length(@prefix) + 1, instr(substr(FullPath, length(@prefix) + 1), @sep) - 1) AS FirstSegment,
+               SUM(COALESCE(SizeBytes, 0)) AS TotalSize
+        FROM FileSystemEntries
+        WHERE IsFolder = 0
+          AND " + pathFilter + @"
+          AND instr(substr(FullPath, length(@prefix) + 1), @sep) > 0 -- 親直下のファイルは子フォルダ合計に含めない
+        GROUP BY FirstSegment COLLATE NOCASE";
 
     /// <summary>指定パス配下から、名前に検索語を含むエントリをキャッシュから検索して列挙する。</summary>
     /// <remarks>
@@ -1354,14 +1422,7 @@ public class FileCacheRepository
         var prefixFilter = BuildPathPrefixFilter(conn, normalizedParentPath);
 
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = @"
-            SELECT substr(FullPath, length(@prefix) + 1, instr(substr(FullPath, length(@prefix) + 1), @sep) - 1) AS FirstSegment,
-                   SUM(COALESCE(SizeBytes, 0)) AS TotalSize
-            FROM FileSystemEntries
-            WHERE IsFolder = 0
-              AND " + prefixFilter.WhereClause + @"
-              AND instr(substr(FullPath, length(@prefix) + 1), @sep) > 0 -- 親直下のファイルは子フォルダ合計に含めない
-            GROUP BY FirstSegment COLLATE NOCASE";
+        cmd.CommandText = BuildFolderTotalSizesSql(prefixFilter.WhereClause);
 
         prefixFilter.AddParametersTo(cmd);
         AddParameter(cmd, "@prefix", parentWithSeparator);
